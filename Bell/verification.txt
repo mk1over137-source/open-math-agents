@@ -1,0 +1,24 @@
+formal-conjectures 9097e2f90e66d2f6244209cb1c07f7120d17ec53
+Mathlib 0df444a360eaa60ab8c11dca51a86af692955474
+Lean (version 4.33.1, arm64-apple-darwin24.6.0, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)
+Proof SHA-256 0984468f75bb749f9da464e5129707219c6c95d38bf08eda57746c9b1a839685
+Standalone proof compiled with warnings treated as errors.
+OMA.Physics.sharp_quantum_bell_setting_bound.main (X A B : ℕ) :
+  2 ≤ X →
+    2 ≤ A →
+      2 ≤ B →
+        ∃ p,
+          OMA.Physics.sharp_quantum_bell_setting_bound.IsQuantum p ∧
+            ¬OMA.Physics.sharp_quantum_bell_setting_bound.IsLocalOn Finset.univ p ∧
+              ∀ (y₀ : Fin (OMA.Physics.sharp_quantum_bell_setting_bound.settingBound X A)),
+                OMA.Physics.sharp_quantum_bell_setting_bound.IsLocalOn (Finset.univ.erase y₀) p
+'OMA.Physics.sharp_quantum_bell_setting_bound.main' depends on axioms: [propext, Classical.choice, Quot.sound]
+replaying BellSharp
+Lean kernel replay of the proof module passed.
+Running the separate finite examples.
+X=2 A=2 K=2 M=8 D=6 eta=1/3 F=-1/15 all 2 deletions local
+X=2 A=3 K=5 M=33 D=25 eta=10/89 F=-2/89 all 5 deletions local
+X=2 A=4 K=10 M=112 D=70 eta=10/329 F=-2/329 all 10 deletions local
+X=3 A=2 K=5 M=26 D=20 eta=5/51 F=-1/51 all 5 deletions local
+X=4 A=2 K=12 M=72 D=60 eta=5/168 F=-1/168 all 12 deletions local
+X=3 A=3 K=21 M=171 D=147 eta=2/125 F=-2/625 all 21 deletions local
