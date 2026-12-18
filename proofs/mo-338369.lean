@@ -433,6 +433,11 @@ theorem WallLimit.explicit_limit :
 
 theorem OMA.solution : type_of% @OMA.S_mo_338369.main := by
   refine ⟨fun _ => 1, fun k N => ((2 * Real.sqrt N)⁻¹) ^ (k+1),
-    fun k s _ => (max s 0) ^ (k+1), fun _ _ => le_rfl, ?_⟩
-  intro k a s
-  exact ⟨fun N _ => explicit_limit.1 _ _ _, explicit_limit.2 k a s⟩
+    fun k s _ => (max s 0) ^ (k+1), fun _ _ => le_rfl, ?_, ?_, ?_⟩
+  · intro k N hN
+    have h : 0 < N := hN
+    positivity
+  · intro k a
+    exact ⟨0, 1, by simp⟩
+  · intro k a s
+    exact ⟨fun N _ => explicit_limit.1 _ _ _, explicit_limit.2 k a s⟩

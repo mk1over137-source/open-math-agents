@@ -5,16 +5,17 @@ import Mathlib
 Source: https://mathoverflow.net/questions/338369 (Synia)
 Credit: @mk1over137-source
 
-The Question displays b_N s + c_N. We follow that order, keeping the
-soft-edge convention in the later remark separate. The index shift and
-normalization are to be found. We give explicit witnesses u(N) = 1 and
-d(k,N) = (2 sqrt N)^(-(k+1)) for N positive. No growth of u is imposed.
-The common Gaussian, factorial and partition constants cancel in the ratio.
-The ordered-pair product is the Vandermonde squared. The cutoff still
-applies at exponent zero. The first condition ensures the matrix size is
-positive even at k = 0. The second makes division well-defined. The proof
-also gives the limit explicitly, with a positive normalization for N ≥ 1
-and a nonconstant limit for every k and a.
+We use the displayed argument b_N s + c_N. The later Tracy–Widom remark
+suggests a different scaling b_N + c_N s. This statement treats only the
+displayed question, which asks for an index shift and a normalization.
+We interpret a nontrivial answer to require d(k,N) > 0 for positive N
+and a limit nonconstant in s for each k and a. Neither the growth of u
+nor a particular formula for the limit is prescribed.
+
+The Gaussian, factorial and partition constants cancel in the ratio.
+The ordered-pair product is the Vandermonde squared. The cutoff applies
+even at exponent zero. We require positive size even at k = 0 and
+positive integrals, so division is well-defined.
 -/
 
 noncomputable section
@@ -38,6 +39,8 @@ def wall (s : ℝ) (N : ℕ) : ℝ :=
 theorem main :
     ∃ (u : ℕ → ℕ) (d : ℕ → ℕ → ℝ) (F : ℕ → ℝ → ℕ → ℝ),
       (∀ N : ℕ, 1 ≤ N → 1 ≤ u N) ∧
+      (∀ k N : ℕ, 1 ≤ N → 0 < d k N) ∧
+      (∀ k a : ℕ, ∃ s₁ s₂ : ℝ, F k s₁ a ≠ F k s₂ a) ∧
       ∀ k a : ℕ, ∀ s : ℝ,
         (∀ N : ℕ, 1 ≤ N → 0 < Z (k + u N) a (wall s N)) ∧
         Tendsto (fun N : ℕ =>
