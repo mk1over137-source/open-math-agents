@@ -86,8 +86,20 @@ comment_gate() {  # one rejection comment per 8 seconds for all the merger's slo
 # tools/merger.v2 existed must not report twice, so it does nothing here.
 if [ -e base/tools/merger.v2 ] && [ -z "${MERGER_V2:-}" ]; then exit 0; fi
 if [ -e base/tools/merger.v3 ] && [ -z "${MERGER_V3:-}" ]; then exit 0; fi   # the v3 merger has taken over
-PR=$(head -c 12 artifact/pr.txt | tr -cd '0-9')
-[ -n "$PR" ] || exit 0
+credit_intent=""
+if [[ -n ${OMA_ORDER_ROW:-} && -n ${CREDIT_RETRY_FILE:-} ]]; then
+  credit_intent="${OMA_ORDER_ROW%/*}/.credit/${OMA_ORDER_ROW##*/}"
+fi
+if [[ ${OMA_LATE_CREDIT_ONLY:-0} == 1 ]]; then
+  # The dispatcher may lack the verdict artifact on a new runner. A saved
+  # writer intent permits verification of the closed PR, never a new merge.
+  [[ -n $credit_intent && -f $credit_intent ]] || exit 77
+  IFS=$'\t' read -r PR recorded_head _ < "$credit_intent" || exit 1
+  [[ $PR =~ ^[1-9][0-9]{0,8}$ && $recorded_head == "$HEAD_SHA" && $HEAD_SHA =~ ^[a-f0-9]{40}$ ]] || exit 1
+else
+  PR=$(head -c 12 artifact/pr.txt | tr -cd '0-9')
+  [ -n "$PR" ] || exit 0
+fi
 # A trusted rejection cannot reach the writer. Earlier publication lets
 # unrelated reviews proceed while this worker still verifies and reports it.
 release_rejected_turn() {
@@ -252,7 +264,9 @@ read_pr_rest() {
       (.head.sha | type == "string" and test("^[0-9a-f]{40}$"))))'
 }
 read_pr() {
-  if [[ -n ${GITHUB_WORKSPACE:-} && -r "$GITHUB_WORKSPACE/base/.github/merger-pr-reads" ]]; then
+  if [[ ${OMA_LATE_CREDIT_ONLY:-0} == 1 ]]; then
+    read_pr_rest
+  elif [[ -n ${GITHUB_WORKSPACE:-} && -r "$GITHUB_WORKSPACE/base/.github/merger-pr-reads" ]]; then
     source base/tools/merger_step_read.sh
     source base/tools/merger_pr_read.sh
     read_current_review_pr read_pr_rest
@@ -297,7 +311,8 @@ REVIEW_TREE="" REVIEW_PENDING=""
 # checked file. Any doubt: today's reads.
 INTAKE=0 INTAKE_LIVE=0
 rm -f -- intake-head.flag intake-evidence 2>/dev/null || :
-if source "$(dirname "${BASH_SOURCE[0]}")/merger_intake.sh" 2>/dev/null && intake_take; then
+if [[ ${OMA_LATE_CREDIT_ONLY:-0} != 1 ]] &&
+    source "$(dirname "${BASH_SOURCE[0]}")/merger_intake.sh" 2>/dev/null && intake_take; then
   tick intake; : > pr.err
 elif ! read_pr 2> pr.err; then
   cat pr.err >&2
@@ -306,8 +321,42 @@ elif ! read_pr 2> pr.err; then
 fi
 rm -f -- "$GONE_DIR/$PR" 2>/dev/null || true
 cat pr.err >&2 2>/dev/null || true
+recover_late_credit() {
+  local pr head path blob extra merge
+  [[ -n $credit_intent && -f $credit_intent ]] || return 0
+  IFS=$'\t' read -r pr head path blob extra < "$credit_intent" || return 1
+  [[ -z $extra && $pr == "$PR" && $pr =~ ^[1-9][0-9]{0,8}$ && $head == "$HEAD_SHA" &&
+     $head =~ ^[a-f0-9]{40}$ && $blob =~ ^[a-f0-9]{40}$ &&
+     $path =~ ^(proofs|reductions|statements)/[A-Za-z0-9_.\'-]+[.]lean$ ]] || return 0
+  jq -e '(.number | type == "number") and (.merged | type == "boolean") and
+    (.base.ref | type == "string") and (.head.sha | type == "string") and
+    (.changed_files | type == "number")' pr.json >/dev/null || return 1
+  jq -e --argjson pr "$PR" --arg head "$head" '.number == $pr and .merged == true and
+    .base.ref == "main" and .head.sha == $head and .changed_files == 1' pr.json >/dev/null || return 0
+  merge=$(jq -er '.merge_commit_sha | select(type == "string" and test("^[0-9a-f]{40}$"))' pr.json) || return 1
+  timeout -k 1 15 bash -c 'gh "$@"' _ api "repos/$REPO/commits/$merge" > late-merge.json || return 1
+  jq -e 'def oid: type == "string" and test("^[0-9a-f]{40}$");
+    type == "object" and (.sha | oid) and (.committer.login | type == "string" and length > 0) and
+    (.parents | type == "array" and all(.[]; .sha | oid)) and
+    (.files | type == "array" and all(.[]; (.sha | oid) and (.filename | type == "string") and
+      (.status | type == "string"))) and
+    (.commit.message | type == "string")' late-merge.json >/dev/null || return 1
+  # GitHub can mark a second PR with the same head merged. Credit only this PR's own checked one-file push.
+  jq -e --arg head "$head" --arg merge "$merge" --arg suffix " (#$PR)" --arg path "$path" --arg blob "$blob" '
+    .sha == $merge and .committer.login == "github-actions[bot]" and
+    (.parents | length == 2) and .parents[1].sha == $head and
+    (.commit.message | split("\n")[0] | endswith($suffix)) and (.files | length == 1) and
+    (.files[0] | .filename == $path and .sha == $blob and
+      (.status == "added" or (.status == "modified" and (.filename | startswith("proofs/")))))' \
+    late-merge.json >/dev/null || return 0
+  printf '%s %s %s\n' "$PR" "$head" "$merge" >> "$CREDIT_RETRY_FILE" || return 1
+  echo "recovered exact late merge credit for #$PR ($merge)"
+}
 pr_current() {  # pr.json is open, into main and at this run's head; otherwise this run ends here
-  [ "$(jq -r .state pr.json)" = open ] || exit 0   # merged or closed meanwhile: nothing to report
+  if [[ $(jq -r .state pr.json) != open ]]; then
+    recover_late_credit && exit 0
+    exit 1
+  fi
   # Only pull requests into main are ever merged or credited: a pull request into another branch runs whatever copy of
   # check-proof that branch holds, which proves nothing.
   [ "$(jq -r .base.ref pr.json)" = main ] || { echo "not into main: ignored"; exit 0; }
@@ -319,6 +368,7 @@ pr_current() {  # pr.json is open, into main and at this run's head; otherwise t
     echo "skip: stale (head moved)"
     exit 0
   fi
+  [[ ${OMA_LATE_CREDIT_ONLY:-0} != 1 ]] || exit 77
 }
 pr_current
 # Intake: the record is up to MERGER_INTAKE_MAX_AGE old, so before anything that cannot be taken back (a comment, a
@@ -1403,6 +1453,13 @@ case "$VERDICT" in
         SITE_HOLD="held: site receipt check busy for $FPATH (the site answered 429 or is busy, or gave no answer while its live switch is not known), asked again soon"
       elif (( SITE_RC != 0 )); then
         SITE_HOLD="held: site receipt check failed for $FPATH (live switch on), asked again later"
+      elif [[ $SITE_RECEIPT == accepted\ * ]]; then
+        # (a receipt credited at the checking server's acceptance: final on the site, whatever its author or time; held,
+        # never merged beside it: once its bytes are on main this file is a duplicate, or a shorter proof, as usual)
+        read -r _ SITE_SEQ SITE_AT <<< "$SITE_RECEIPT"
+        SITE_HOLD="held: site receipt $SITE_SEQ ($SITE_AT) was credited at acceptance for $FPATH"
+        intake_live
+        site_receipt_comment_once "$PR" "Waiting: the site already accepted and credited \`$FPATH\` (receipt $SITE_SEQ, [/r/$SITE_SEQ](${OMA_SITE:-https://lefttosolve.com}/r/$SITE_SEQ)) when the checking server accepted it. Its file reaches main shortly; this pull request is not merged beside it. Nothing to do for now; this is said once." siteaccept
       elif [[ $SITE_RECEIPT == earlier\ * ]]; then
         read -r _ SITE_SEQ SITE_AT <<< "$SITE_RECEIPT"
         SITE_HOLD="held: site receipt $SITE_SEQ ($SITE_AT) has $FPATH before this pull request"
@@ -1560,6 +1617,32 @@ case "$VERDICT" in
     if jq -e '.labels | map(.name) | index("needs-human-review")' pr.json >/dev/null; then
       gh api -X DELETE "repos/$REPO/issues/$PR/labels/needs-human-review" >/dev/null 2>&1 || true
     fi
+    # The final reservation of the path (tools/path_reserve.sh; Julian's P1, 19 Dec 13:36Z), right before the merge (by
+    # git, tools/git_merge.sh, whose push comes within its 1200 s budget, or the merge API), while .github/path-reserve
+    # is on in the merger's checkout of main: the site's receipts were read above, minutes ago (and a kept "none" serves
+    # 10 minutes); a receipt credited at acceptance since then holds the path here. Not reserved: held (order_hold.flag,
+    # asked again later), never rejected for it; no answer: held the same way. The lease (OMA_PATH_RESERVE_TTL, 2700 s
+    # here) outlasts the merge step.
+    # (the helper missing, a partial copy, while the switch file is there: held, as no answer)
+    RESERVE_SWITCH="${GITHUB_WORKSPACE:-.}/base/.github/path-reserve"
+    if (( ! ${EARLY_ON_MAIN:-0} )) && [[ -s $RESERVE_SWITCH ]] &&
+       { ! source "$(dirname "${BASH_SOURCE[0]}")/path_reserve.sh" 2>/dev/null || path_reserve_on "$RESERVE_SWITCH"; }; then
+      tick reserve
+      RESERVE_RC=0
+      OMA_PATH_RESERVE_TTL=${OMA_PATH_RESERVE_TTL:-2700} path_reserve "merger:$PR" reserve-lost.tsv "$FPATH" || RESERVE_RC=$?
+      if (( RESERVE_RC )); then
+        # (worded "held: site receipt ..." so merger_loop.sh site_hold_save waits before asking again: 600 s doubling
+        # for a reservation lost, 60 s for no answer)
+        if (( RESERVE_RC == 1 )); then
+          RESERVE_BY=$(cut -f2 reserve-lost.tsv 2>/dev/null | head -1)
+          [[ $RESERVE_BY =~ ^receipt\ [0-9]{1,18}$ ]] || RESERVE_BY="receipt (number not given)"
+          echo "held: site $RESERVE_BY was credited at acceptance for $FPATH (its final reservation holds the path)"
+        else
+          echo "held: site receipt check busy for $FPATH (its final reservation got no answer), asked again soon"
+        fi
+        touch order_hold.flag; exit 0
+      fi
+    fi
     {
       MERGED=0; GMRC=1; OUT=""; MERGE_SHA=""; publication_ok=1  # only this attempt can confirm a publication
       (( ! ${EARLY_ON_MAIN:-0} )) || GMRC=2
@@ -1567,6 +1650,7 @@ case "$VERDICT" in
         local ready=no
         jq -e '.draft == false' pr.json >/dev/null && ready=yes
         PR="$PR" HEAD_SHA="$HEAD_SHA" FPATH="$FPATH" MODE="$MODE" OMA_WRITER_READY="$ready" OMA_VERDICT_T0="$T0" \
+          OMA_CREDIT_INTENT="$credit_intent" \
           OMA_INTAKE_BLOB="${INTAKE_BLOB:-}" OMA_INTAKE_FLAG="$PWD/intake-head.flag" \
           OMA_GM_TICKS="$PWD/gm_ticks" TITLE="$(jq -r '.title // ""' pr.json)" bash base/tools/git_merge.sh 2> git_merge.log
       }
@@ -1712,8 +1796,8 @@ case "$VERDICT" in
         fi
         # A merge made with GITHUB_TOKEN triggers no other workflow, so credit it here.
         if [[ -e writer-receipt.flag && -n ${CREDIT_RETRY_FILE:-} ]]; then
-          CREDIT_FILES=files.json CREDIT_PR=pr.json MERGE_SHA="$MERGE_SHA" CREDIT_SOURCE_BLOB="${INTAKE_BLOB:-}" bash base/tools/credit.sh "$PR" > credit-result.txt || true
-          if jq -e '.ok == true' credit-result.txt >/dev/null 2>&1; then
+          if CREDIT_FILES=files.json CREDIT_PR=pr.json MERGE_SHA="$MERGE_SHA" CREDIT_SOURCE_BLOB="${INTAKE_BLOB:-}" bash base/tools/credit.sh "$PR" > credit-result.txt &&
+             jq -e '.ok == true' credit-result.txt >/dev/null 2>&1; then
             printf 'done %s %s %s\n' "$PR" "$HEAD_SHA" "$MERGE_SHA" >> "${CREDIT_RETRY_FILE%/*}/credit_attempts.log"
           fi
         else

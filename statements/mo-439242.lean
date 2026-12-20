@@ -1,103 +1,120 @@
-import Mathlib
+import Mathlib.Analysis.Calculus.ContDiff.Defs
+import Mathlib.Analysis.Calculus.Deriv.Basic
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
+import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 
 /-!
-# Complete geodesics in an almost flat plane
+# Intersections of geodesics in an almost flat plane
 
-Source: https://mathoverflow.net/questions/439242 (C M)
-Credit: @mk1over137-source
+Source: C M, https://mathoverflow.net/questions/439242 (CC BY-SA).
+Formalization: accorneroluca, with Codex (gpt-6).
 
-Use the standard global smooth coordinates on R². The metric is a smooth
-field of symmetric positive definite 2 by 2 matrices. The Christoffel
-symbols and curvature below are the Levi-Civita formulas in this chart.
-Length is the integral of the metric speed. The distance is the infimum
-over C¹ paths, and completeness is the Cauchy sequence condition.
+Use the standard global coordinates on the smooth plane. The coefficient
+formulas for the Levi-Civita connection and Gaussian curvature are adapted
+from accorneroluca's formalization of MathOverflow 479897. Completeness
+means that every initial position and velocity give a geodesic on all of ℝ
+(Hopf–Rinow). The distance in the second assertion is the Riemannian
+distance in the plane.
+`IsPreconnected` expresses connectedness including the empty core.
 
-A complete geodesic here is a regular affinely parametrized geodesic
-defined on all of R. Two geodesics are parallel if transport along a
-connecting path in the complement preserves the unoriented tangent line.
-The original question points out the trivial linear holonomy. One may use
-arbitrary endpoints on the two geodesics. The scalar may have either sign.
-For bounded distance we allow a witness point on the second geodesic
-depending on the point on the first, which is equivalent to bounding the
-infimal distance by increasing a uniform bound by one.
+The source compares tangent directions by parallel transport in the flat
+complement. We quantify over the connecting path and its transported vector:
+this compares unoriented tangent lines wherever transport between them is
+defined, without requiring the whole complement to be connected.
 -/
-
-noncomputable section
 
 namespace OMA.S_mo_439242
 
-open MeasureTheory Set Filter
-open scoped ContDiff Topology
+open Set MeasureTheory
+open scoped BigOperators Interval ContDiff
 
-abbrev Axis := Fin 2
-abbrev Plane := Axis → ℝ
-abbrev MetricField := Plane → Matrix Axis Axis ℝ
-abbrev Curve := ℝ → Plane
+abbrev Point := ℝ × ℝ
+abbrev Index := Fin 2
 
-def form (g : MetricField) (p u v : Plane) : ℝ :=
-  ∑ i, ∑ j, g p i j * u i * v j
+structure PlaneMetric where
+  g : Index → Index → Point → ℝ
+  smooth : ∀ i j, ContDiff ℝ ∞ (g i j)
+  symmetric : ∀ i j p, g i j p = g j i p
+  positive : ∀ p, 0 < g 0 0 p ∧ 0 < g 0 0 p * g 1 1 p - (g 0 1 p) ^ 2
 
-def riemannian (g : MetricField) : Prop :=
-  (∀ i j, ContDiff ℝ ∞ (fun p => g p i j)) ∧
-  (∀ p i j, g p i j = g p j i) ∧
-  (∀ p v, v ≠ 0 → 0 < form g p v v)
+noncomputable section
 
-def pathLength (g : MetricField) (c : Curve) : ℝ :=
-  ∫ t in (0 : ℝ)..1, Real.sqrt (form g (c t) (deriv c t) (deriv c t))
+def det (m : PlaneMetric) (p : Point) : ℝ :=
+  m.g 0 0 p * m.g 1 1 p - (m.g 0 1 p) ^ 2
 
-def distance (g : MetricField) (p q : Plane) : ℝ :=
-  sInf {r | ∃ c : Curve, ContDiff ℝ 1 c ∧ c 0 = p ∧ c 1 = q ∧ pathLength g c = r}
+def inverseEntry (m : PlaneMetric) (i j : Index) (p : Point) : ℝ :=
+  (if i = j then (if i = 0 then m.g 1 1 p else m.g 0 0 p)
+   else -(m.g 0 1 p)) / det m p
 
-def complete (g : MetricField) : Prop :=
-  ∀ x : ℕ → Plane,
-    (∀ ε : ℝ, 0 < ε → ∃ N : ℕ, ∀ i j : ℕ, N ≤ i → N ≤ j → distance g (x i) (x j) < ε) →
-    ∃ p : Plane, Tendsto (fun i => distance g (x i) p) atTop (𝓝 0)
+def coordinateDeriv (i : Index) (f : Point → ℝ) (p : Point) : ℝ :=
+  if i = 0 then deriv (fun x => f (x, p.2)) p.1
+  else deriv (fun y => f (p.1, y)) p.2
 
-def coordDeriv (i : Axis) (f : Plane → ℝ) (p : Plane) : ℝ :=
-  fderiv ℝ f p (Pi.single i 1)
+/-- `christoffel m k i j` is the coefficient Γᵏᵢⱼ of the metric connection. -/
+def christoffel (m : PlaneMetric) (k i j : Index) (p : Point) : ℝ :=
+  (∑ l : Index, inverseEntry m k l p *
+    (coordinateDeriv i (m.g j l) p + coordinateDeriv j (m.g i l) p -
+      coordinateDeriv l (m.g i j) p)) / 2
 
-/-- Γᵏᵢⱼ in the global coordinate basis. -/
-def christoffel (g : MetricField) (k i j : Axis) (p : Plane) : ℝ :=
-  (1 / 2 : ℝ) * ∑ l, (g p)⁻¹ k l *
-    (coordDeriv i (fun z => g z j l) p + coordDeriv j (fun z => g z i l) p -
-      coordDeriv l (fun z => g z i j) p)
+/-- The sectional curvature `⟨R(∂₀,∂₁)∂₁,∂₀⟩ / det g`. -/
+def gaussCurvature (m : PlaneMetric) (p : Point) : ℝ :=
+  (∑ k : Index, m.g 0 k p *
+    (coordinateDeriv 0 (christoffel m k 1 1) p -
+     coordinateDeriv 1 (christoffel m k 0 1) p +
+     ∑ l : Index, (christoffel m l 1 1 p * christoffel m k 0 l p -
+       christoffel m l 0 1 p * christoffel m k 1 l p))) / det m p
 
-/-- The k-th component of R(e₀,e₁)e₁. -/
-def curvatureComponent (g : MetricField) (p : Plane) (k : Axis) : ℝ :=
-  coordDeriv 0 (christoffel g k 1 1) p - coordDeriv 1 (christoffel g k 0 1) p +
-    ∑ l, (christoffel g l 1 1 p * christoffel g k 0 l p -
-            christoffel g l 0 1 p * christoffel g k 1 l p)
+def coord (p : Point) (i : Index) : ℝ := if i = 0 then p.1 else p.2
 
-def gaussian (g : MetricField) (p : Plane) : ℝ :=
-  (∑ k, g p k 0 * curvatureComponent g p k) / (g p).det
+def velocity (c : ℝ → Point) (t : ℝ) : Point :=
+  (deriv (fun s => (c s).1) t, deriv (fun s => (c s).2) t)
 
-def connection (g : MetricField) (p u v : Plane) : Plane :=
-  fun k => ∑ i, ∑ j, christoffel g k i j p * u i * v j
+/-- The components of the covariant derivative of a vector field along c. -/
+def covariantDeriv (m : PlaneMetric) (c field : ℝ → Point) (t : ℝ) (k : Index) : ℝ :=
+  coord (velocity field t) k +
+    ∑ i : Index, ∑ j : Index,
+      christoffel m k i j (c t) * coord (velocity c t) i * coord (field t) j
 
-def completeGeodesic (g : MetricField) (K : Set Plane) (c : Curve) : Prop :=
-  ContDiff ℝ 2 c ∧ ∀ t, c t ∉ K ∧ deriv c t ≠ 0 ∧
-    deriv (deriv c) t + connection g (c t) (deriv c t) (deriv c t) = 0
+def geodesic (m : PlaneMetric) (c : ℝ → Point) : Prop :=
+  ContDiff ℝ ∞ c ∧ ∀ t k, covariantDeriv m c (velocity c) t k = 0
 
-def parallel (g : MetricField) (K : Set Plane) (c d : Curve) : Prop :=
-  ∃ (s t : ℝ) (u V : Curve) (a : ℝ),
-    ContDiff ℝ 1 u ∧ ContDiff ℝ 1 V ∧ u 0 = c s ∧ u 1 = d t ∧
-    a ≠ 0 ∧ V 0 = deriv c s ∧ V 1 = a • deriv d t ∧
-    ∀ z ∈ Icc (0 : ℝ) 1, u z ∉ K ∧
-      deriv V z + connection g (u z) (deriv u z) (V z) = 0
+def completeMetric (m : PlaneMetric) : Prop :=
+  ∀ p v : Point, ∃ c : ℝ → Point, geodesic m c ∧ c 0 = p ∧ velocity c 0 = v
 
-def hypotheses (g : MetricField) (K : Set Plane) : Prop :=
-  riemannian g ∧ complete g ∧ IsCompact K ∧ IsPreconnected K ∧
-  (∀ p ∉ K, gaussian g p = 0) ∧
-  (∫ p in K, gaussian g p * Real.sqrt (g p).det) = 0
+def speed (m : PlaneMetric) (c : ℝ → Point) (t : ℝ) : ℝ :=
+  Real.sqrt (∑ i : Index, ∑ j : Index,
+    m.g i j (c t) * coord (velocity c t) i * coord (velocity c t) j)
 
-def conclusions (g : MetricField) (K : Set Plane) (c d : Curve) : Prop :=
-  (¬ parallel g K c d → ∃ s t, c s = d t) ∧
-  (parallel g K c d → ∃ A : ℝ, ∀ s : ℝ, ∃ t : ℝ, distance g (c s) (d t) ≤ A)
+/-- Path distance over the entire plane. C¹ competitors suffice since
+piecewise smooth paths can be reparametrized to stop at their joins. -/
+def planeDist (m : PlaneMetric) (p q : Point) : ℝ :=
+  sInf {len : ℝ | ∃ c : ℝ → Point, ContDiff ℝ 1 c ∧ c 0 = p ∧ c 1 = q ∧
+    len = ∫ t in (0 : ℝ)..1, speed m c t}
 
-theorem main :
-    ∀ (g : MetricField) (K : Set Plane) (c d : Curve),
-      hypotheses g K → completeGeodesic g K c → completeGeodesic g K d →
-      conclusions g K c d := by
+def exteriorGeodesic (m : PlaneMetric) (K : Set Point) (c : ℝ → Point) : Prop :=
+  geodesic m c ∧ velocity c 0 ≠ 0 ∧ ∀ t, c t ∉ K
+
+/-- Move a tangent vector from the start to the end of a path avoiding K. -/
+def transports (m : PlaneMetric) (K : Set Point) (p v q w : Point) : Prop :=
+  ∃ c field : ℝ → Point, ContDiff ℝ 1 c ∧ ContDiff ℝ 1 field ∧
+    c 0 = p ∧ c 1 = q ∧ field 0 = v ∧ field 1 = w ∧
+    (∀ t ∈ Icc (0 : ℝ) 1, c t ∉ K) ∧
+    ∀ t ∈ Icc (0 : ℝ) 1, ∀ k, covariantDeriv m c field t k = 0
+
+/-- The two nonzero vectors span the same unoriented line. -/
+def sameTangentLine (v w : Point) : Prop := v.1 * w.2 = v.2 * w.1
+
+theorem main : ∀ (m : PlaneMetric) (K : Set Point), completeMetric m →
+    IsCompact K → IsPreconnected K → (∀ p ∉ K, gaussCurvature m p = 0) →
+    (∫ p in K, gaussCurvature m p * Real.sqrt (det m p)) = 0 →
+    ∀ (c d : ℝ → Point), exteriorGeodesic m K c → exteriorGeodesic m K d →
+    ∀ w, transports m K (c 0) (velocity c 0) (d 0) w →
+      (¬ sameTangentLine w (velocity d 0) → ∃ s t, c s = d t) ∧
+      (sameTangentLine w (velocity d 0) →
+        ∃ B : ℝ, ∀ s, ∃ t, planeDist m (c s) (d t) ≤ B) := by
   sorry
+
+end
 
 end OMA.S_mo_439242

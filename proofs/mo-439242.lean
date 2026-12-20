@@ -1,31 +1,130 @@
 import OMAStatements.S_mo_439242
+import Mathlib
 
 /-!
-# Complete geodesics in an almost flat plane
+# Intersections of geodesics in an almost flat plane
 
-Proof for MathOverflow 439242 by @mk1over137-source.
+MathOverflow 439242, question by C M. Proof by @mk1over137-source.
+The target is accorneroluca's statement on main.
 
-A parallel coframe on the complement follows from zero total curvature.
-The argument of a transported direction and a quantitative transverse
-estimate show that each geodesic escapes along both tails. Two global
-coordinate maps then give bounded deviations from straight lines and
-uniform length bounds for the required connectors.
+The geometric argument in `AlmostFlat` uses two indexed coordinates.
+Zero total curvature supplies a parallel coframe on the complement.
+A direction argument and a quantitative strip estimate give properness:
+a trapped tail would sweep out infinite area in a bounded region.
+Two height sections also cover an end with a translational period.
+The comparison of the two coordinate maps then gives bounded deviations
+and uniform length bounds for connectors.
 
-The proof of properness uses the inverse function theorem on a strip
-about a putative bounded tail. A differential inequality prevents a
-returning strand from crossing the strip too near its axis. This yields
-an injective strip of width proportional to 1/(1+t), whose area is
-infinite. The exterior argument uses two height sections so it also
-covers a flat end with a nonzero translational period.
-
-The final theorem is `AlmostFlat.solution`. The proof for intersecting
-geodesics uses `AlmostFlat.Rotation.intersecting`. The proof for disjoint
-geodesics combines `AlmostFlat.Rotation.proper` with the flow coordinates
-in `AlmostFlat.Infinity.conclusion`.
+For the global fields used in the construction, the only completeness
+input is the geodesic initial value problem. See
+`AlmostFlat.Infinity.LocalIntegral.accumulate`.
+The final section `AFBridge` verifies the coordinate change, the integral,
+the length metric, and the transport comparison for every supplied path.
 -/
 
 noncomputable section
-namespace OMA.S_mo_439242
+
+namespace AFModel
+
+open MeasureTheory Set Filter
+open scoped ContDiff Topology
+
+abbrev Axis := Fin 2
+abbrev Plane := Axis → ℝ
+abbrev MetricField := Plane → Matrix Axis Axis ℝ
+abbrev Curve := ℝ → Plane
+
+def form (g : MetricField) (p u v : Plane) : ℝ :=
+  ∑ i, ∑ j, g p i j * u i * v j
+
+def riemannian (g : MetricField) : Prop :=
+  (∀ i j, ContDiff ℝ ∞ (fun p => g p i j)) ∧
+  (∀ p i j, g p i j = g p j i) ∧
+  (∀ p v, v ≠ 0 → 0 < form g p v v)
+
+def pathLength (g : MetricField) (c : Curve) : ℝ :=
+  ∫ t in (0 : ℝ)..1, Real.sqrt (form g (c t) (deriv c t) (deriv c t))
+
+def distance (g : MetricField) (p q : Plane) : ℝ :=
+  sInf {r | ∃ c : Curve, ContDiff ℝ 1 c ∧ c 0 = p ∧ c 1 = q ∧ pathLength g c = r}
+
+def coordDeriv (i : Axis) (f : Plane → ℝ) (p : Plane) : ℝ :=
+  fderiv ℝ f p (Pi.single i 1)
+
+/-- Γᵏᵢⱼ in the global coordinate basis. -/
+def christoffel (g : MetricField) (k i j : Axis) (p : Plane) : ℝ :=
+  (1 / 2 : ℝ) * ∑ l, (g p)⁻¹ k l *
+    (coordDeriv i (fun z => g z j l) p + coordDeriv j (fun z => g z i l) p -
+      coordDeriv l (fun z => g z i j) p)
+
+/-- The k-th component of R(e₀,e₁)e₁. -/
+def curvatureComponent (g : MetricField) (p : Plane) (k : Axis) : ℝ :=
+  coordDeriv 0 (christoffel g k 1 1) p - coordDeriv 1 (christoffel g k 0 1) p +
+    ∑ l, (christoffel g l 1 1 p * christoffel g k 0 l p -
+            christoffel g l 0 1 p * christoffel g k 1 l p)
+
+def gaussian (g : MetricField) (p : Plane) : ℝ :=
+  (∑ k, g p k 0 * curvatureComponent g p k) / (g p).det
+
+def connection (g : MetricField) (p u v : Plane) : Plane :=
+  fun k => ∑ i, ∑ j, christoffel g k i j p * u i * v j
+
+def completeGeodesic (g : MetricField) (K : Set Plane) (c : Curve) : Prop :=
+  ContDiff ℝ 2 c ∧ ∀ t, c t ∉ K ∧ deriv c t ≠ 0 ∧
+    deriv (deriv c) t + connection g (c t) (deriv c t) (deriv c t) = 0
+
+def parallel (g : MetricField) (K : Set Plane) (c d : Curve) : Prop :=
+  ∃ (s t : ℝ) (u V : Curve) (a : ℝ),
+    ContDiff ℝ 1 u ∧ ContDiff ℝ 1 V ∧ u 0 = c s ∧ u 1 = d t ∧
+    a ≠ 0 ∧ V 0 = deriv c s ∧ V 1 = a • deriv d t ∧
+    ∀ z ∈ Icc (0 : ℝ) 1, u z ∉ K ∧
+      deriv V z + connection g (u z) (deriv u z) (V z) = 0
+
+def complete (g : MetricField) : Prop :=
+  ∀ p v : Plane, ∃ x : ℝ → Plane × Plane, x 0 = (p, v) ∧
+    ∀ t, HasDerivAt x ((x t).2, -connection g (x t).1 (x t).2 (x t).2) t
+
+def hypotheses (g : MetricField) (K : Set Plane) : Prop :=
+  riemannian g ∧ complete g ∧ IsCompact K ∧ IsPreconnected K ∧
+  (∀ p ∉ K, gaussian g p = 0) ∧
+  (∫ p in K, gaussian g p * Real.sqrt (g p).det) = 0
+
+def conclusions (g : MetricField) (K : Set Plane) (c d : Curve) : Prop :=
+  (¬ parallel g K c d → ∃ s t, c s = d t) ∧
+  (parallel g K c d → ∃ A : ℝ, ∀ s : ℝ, ∃ t : ℝ, distance g (c s) (d t) ≤ A)
+
+end AFModel
+end
+
+noncomputable section
+namespace AFBridge
+open scoped ContDiff
+open AFModel
+open OMA.S_mo_439242 (Point PlaneMetric)
+def toPlane (p : Point) : Plane := OMA.S_mo_439242.coord p
+def toPoint (p : Plane) : Point := (p 0, p 1)
+def metric (m : PlaneMetric) : MetricField := fun p => Matrix.of fun i j => m.g i j (toPoint p)
+def curve (c : ℝ → Point) : Curve := fun t => toPlane (c t)
+def coreSet (K : Set Point) : Set Plane := toPoint ⁻¹' K
+@[simp] lemma point_plane (p : Point) : toPoint (toPlane p) = p := by
+  simp [toPoint, toPlane, OMA.S_mo_439242.coord]
+@[simp] lemma plane_point (p : Plane) : toPlane (toPoint p) = p := by
+  funext i
+  fin_cases i <;> simp [toPoint, toPlane, OMA.S_mo_439242.coord]
+lemma smooth_toPlane : ContDiff ℝ ∞ toPlane := by
+  apply contDiff_pi.mpr
+  intro i
+  fin_cases i
+  · exact contDiff_fst
+  · simpa [toPlane, OMA.S_mo_439242.coord] using
+      (contDiff_snd : ContDiff ℝ ∞ (fun p : Point => p.2))
+lemma smooth_toPoint : ContDiff ℝ ∞ toPoint :=
+  (contDiff_apply ℝ ℝ (0 : Fin 2)).prodMk (contDiff_apply ℝ ℝ (1 : Fin 2))
+end AFBridge
+end
+
+noncomputable section
+namespace AFModel
 open Set
 
 def Question : Prop :=
@@ -33,7 +132,7 @@ def Question : Prop :=
       hypotheses g K → completeGeodesic g K c → completeGeodesic g K d →
       conclusions g K c d
 
-end OMA.S_mo_439242
+end AFModel
 end
 
 
@@ -43,7 +142,7 @@ the developed-ray argument. All endpoints, distances and parallel transports
 are those of the source statement.
 -/
 noncomputable section
-open OMA.S_mo_439242 Set MeasureTheory Filter
+open AFModel Set MeasureTheory Filter
 open scoped Topology ContDiff
 
 namespace AlmostFlat
@@ -242,7 +341,7 @@ Uniqueness and affine reparametrization for the actual smooth metric.
 -/
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter
+open AFModel Set Filter
 open scoped Topology ContDiff
 
 namespace AlmostFlat
@@ -417,7 +516,7 @@ end AlmostFlat
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set MeasureTheory Filter
+open AFModel Set MeasureTheory Filter
 open scoped Real Topology ContDiff
 namespace AlmostFlat.Ends
 
@@ -432,7 +531,7 @@ end AlmostFlat.Ends
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set MeasureTheory Filter
+open AFModel Set MeasureTheory Filter
 open scoped Real Topology ContDiff
 namespace AlmostFlat.Ends
 
@@ -539,7 +638,7 @@ end AlmostFlat.Ends
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter
+open AFModel Set Filter
 open scoped ContDiff Topology
 namespace AlmostFlat.Ends
 
@@ -689,7 +788,7 @@ end AlmostFlat.Ends
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set MeasureTheory Filter
+open AFModel Set MeasureTheory Filter
 open scoped Real Topology ContDiff
 namespace AlmostFlat.Ends
 
@@ -1168,7 +1267,7 @@ curvature density used in the question.
 -/
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Set Filter
+open AFModel Set Filter
 open scoped Topology ContDiff Matrix
 variable {g : MetricField}
 
@@ -1381,7 +1480,7 @@ end
 
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Set Filter
+open AFModel Set Filter
 open scoped Topology ContDiff
 variable {g : MetricField} {x : Plane} {f h : Plane → ℝ}
 
@@ -1595,7 +1694,7 @@ or simple connectivity of the complement is required.
 -/
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Set Filter MeasureTheory Cuts
+open AFModel Set Filter MeasureTheory Cuts
 open scoped Topology ContDiff
 
 abbrev ψ : Plane ≃L[ℝ] Pt := ContinuousLinearEquiv.finTwoArrow ℝ ℝ
@@ -1682,7 +1781,7 @@ end AlmostFlat.Rotation
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set MeasureTheory Filter
+open AFModel Set MeasureTheory Filter
 open scoped Real Topology ContDiff
 namespace AlmostFlat.Ends
 
@@ -1775,7 +1874,7 @@ end
 
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242
+open AFModel
 def Z (v : Plane) : ℂ := ↑(v 0) + ↑(v 1) * Complex.I
 end AlmostFlat.Rotation
 end
@@ -1790,7 +1889,7 @@ This avoids any use of the Jordan curve theorem.
 
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Set Filter Topology MeasureTheory
+open AFModel Set Filter Topology MeasureTheory
 open scoped unitInterval
 
 def expCov (z : ℂ) : {z : ℂ // z ≠ 0} := ⟨z.exp, Complex.exp_ne_zero _⟩
@@ -2001,7 +2100,7 @@ the same real angle, and not merely congruent directions.
 
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Complex
+open AFModel Complex
 open scoped Topology ContDiff
 variable {g : MetricField} {K : Set Plane} {c : Curve}
 
@@ -2104,7 +2203,7 @@ one geodesic to the full complement of K by parallel transport.
 -/
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Complex
+open AFModel Complex
 open scoped Topology ContDiff
 variable {g : MetricField} {K : Set Plane} {c : Curve}
 
@@ -2186,7 +2285,7 @@ Taking a first return to a short transversal rules this out.
 -/
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Set Filter Topology Metric
+open AFModel Set Filter Topology Metric
 open scoped unitInterval
 
 variable {g : MetricField} {K : Set Plane} {c : Curve}
@@ -2418,7 +2517,7 @@ The compactness argument allows accumulation at the obstacle itself.
 -/
 
 noncomputable section
-open OMA.S_mo_439242 Set MeasureTheory Filter
+open AFModel Set MeasureTheory Filter
 open scoped Real Topology ContDiff
 namespace AlmostFlat.Ends
 
@@ -2631,7 +2730,7 @@ normal chart and maximal lifts to rule out this case.
 
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Set Filter Topology Metric Ends
+open AFModel Set Filter Topology Metric Ends
 
 variable {g : MetricField} {K : Set Plane} {c : Curve}
 
@@ -2669,7 +2768,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 
 variable {g : MetricField} {K : Set Plane}
 
@@ -2809,7 +2908,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 variable {g : MetricField} {K : Set Plane}
 
 def trim (R : ℝ) (p : Plane) := p 0^2+p 1^2 - (2*R^2+1)
@@ -2953,7 +3052,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology unitInterval
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 
 variable {X : Plane → Plane} {c d : Curve}
 
@@ -3131,7 +3230,7 @@ def HasFlow (X : Plane → Plane) : Prop :=
     (∀ p, Φ p 0 = p) ∧ ∀ p t, HasDerivAt (Φ p) (X (Φ p t)) t
 
 def FlowExistence (g : MetricField) : Prop :=
-  ∀ X : Plane → Plane, ContDiff ℝ 1 X → (∃ B : ℝ, ∀ p, form g p (X p) (X p) ≤ B) → HasFlow X
+  ∀ {K : Set Plane} (E : Extension g K) (v : Plane), HasFlow (E.V v)
 
 structure Flow (X : Plane → Plane) where
   Φ : Plane → ℝ → Plane
@@ -3156,7 +3255,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 
 lemma affine_on {f : ℝ → ℝ} {a b m : ℝ} (hf : Continuous f) (hab : a ≤ b)
     (hd : ∀ s ∈ Ioo a b, HasDerivAt f m s) : f b - f a = m*(b-a) := by
@@ -3202,10 +3301,9 @@ lemma Extension.high (E : Extension g K) :
     (by rw [dist_zero_right];exact hp)))
   linarith [le_abs_self M]
 
-lemma Extension.flow (E : Extension g K) (hg : riemannian g) (hfl : FlowExistence g)
+lemma Extension.flow (E : Extension g K) (_hg : riemannian g) (hfl : FlowExistence g)
     (v : Plane) : Nonempty (Flow (E.V v)) := by
-  obtain ⟨Φ,hΦ,h₀,h⟩ := hfl _ (E.smooth_V hg v)
-    ⟨_,fun p => (E.norm_V hg p v).le⟩
+  obtain ⟨Φ,hΦ,h₀,h⟩ := hfl E v
   exact ⟨⟨Φ,hΦ,h₀,h⟩⟩
 
 lemma Extension.normal_ne (E : Extension g K) : E.n ≠ 0 := by
@@ -3313,7 +3411,7 @@ end
 
 noncomputable section
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 Set Filter Metric
+open AFModel Set Filter Metric
 variable {g : MetricField} {K : Set Plane} {E : Extension g K}
 
 def Extension.reverse (E : Extension g K) : Extension g K where
@@ -3400,7 +3498,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 variable {g : MetricField} {K : Set Plane} {E : Extension g K} {F : Flow (E.V E.n)}
 
 /-- A horizontal parametrization of the high level. The inverse x
@@ -3421,7 +3519,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 
 variable {g : MetricField} {K : Set Plane} {E : Extension g K} {F : Flow (E.V E.n)}
   {S : Section E F} {u : Plane}
@@ -3489,7 +3587,7 @@ end
 
 noncomputable section
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 Set Filter Metric Topology
+open AFModel Set Filter Metric Topology
 variable {g : MetricField} {K : Set Plane} {E : Extension g K} {F : Flow (E.V E.n)}
   {S : Section E F} {u : Plane} {T : Section E.reverse (backwards F)}
 
@@ -3559,7 +3657,7 @@ available even when a lift has left the open strip. -/
 
 noncomputable section
 namespace AlmostFlat.Lifts
-open OMA.S_mo_439242 Set Metric Filter Topology
+open AFModel Set Metric Filter Topology
 open scoped NNReal
 abbrev P := ℝ × ℝ
 
@@ -3777,7 +3875,7 @@ end
 
 noncomputable section
 namespace AlmostFlat.Lifts
-open OMA.S_mo_439242 Set Metric Filter Topology Rotation
+open AFModel Set Metric Filter Topology Rotation
 
 variable {F : P → Plane} {c : Curve} {K : Set Plane} {g : MetricField} {a δ D A : ℝ}
   {J I : Set ℝ} {S : Set P} {f : ℝ → P}
@@ -4263,7 +4361,7 @@ end AlmostFlat.Barrier
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter Metric
+open AFModel Set Filter Metric
 open scoped Topology ContDiff
 namespace AlmostFlat.Fermi
 variable {g : MetricField} {K : Set Plane} {c : Curve}
@@ -4342,7 +4440,7 @@ end
 
 noncomputable section
 namespace AlmostFlat.Lifts
-open OMA.S_mo_439242 Set Metric Filter Topology Rotation
+open AFModel Set Metric Filter Topology Rotation
 
 variable {F : P → Plane} {c : Curve} {K : Set Plane} {g : MetricField} {a δ D A : ℝ}
   {I : Set ℝ} {f : ℝ → P} {r : ℝ}
@@ -4473,7 +4571,7 @@ or the two-coordinate real plane.
 -/
 noncomputable section
 namespace AlmostFlat.Barrier
-open OMA.S_mo_439242 Set
+open AFModel Set
 
 abbrev PairR := ℝ × ℝ
 
@@ -4645,7 +4743,7 @@ strip up to the zero section. -/
 
 noncomputable section
 namespace AlmostFlat.Lifts
-open OMA.S_mo_439242 Set Metric Filter Topology Rotation
+open AFModel Set Metric Filter Topology Rotation
 variable {F : P → Plane} {c : Curve} {K : Set Plane} {g : MetricField} {a δ D A : ℝ}
   {I : Set ℝ} {f : ℝ → P}
 
@@ -4753,7 +4851,7 @@ end AlmostFlat.Lifts
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter
+open AFModel Set Filter
 open scoped Topology ContDiff
 namespace AlmostFlat.Fermi
 open Rotation
@@ -4799,7 +4897,7 @@ end AlmostFlat.Fermi
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter
+open AFModel Set Filter
 open scoped Topology ContDiff
 namespace AlmostFlat.Fermi
 
@@ -4941,7 +5039,7 @@ end AlmostFlat.Fermi
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter
+open AFModel Set Filter
 open scoped Topology ContDiff
 namespace AlmostFlat.Fermi
 variable {g : MetricField} {K : Set Plane} {V : Field}
@@ -5064,7 +5162,7 @@ end AlmostFlat.Fermi
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter Metric
+open AFModel Set Filter Metric
 open scoped Topology ContDiff
 namespace AlmostFlat.Fermi
 variable {g : MetricField} {K : Set Plane} {V : Field}
@@ -5138,7 +5236,7 @@ end AlmostFlat.Fermi
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter Metric
+open AFModel Set Filter Metric
 open scoped Topology ContDiff
 namespace AlmostFlat.Fermi
 variable {g : MetricField} {K : Set Plane} {c : Curve}
@@ -5249,7 +5347,7 @@ end AlmostFlat.Fermi
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter Metric
+open AFModel Set Filter Metric
 open scoped Topology ContDiff
 namespace AlmostFlat.Fermi
 variable {g : MetricField}
@@ -5318,7 +5416,7 @@ end AlmostFlat.Fermi
 end
 
 noncomputable section
-open OMA.S_mo_439242 Set Filter Metric
+open AFModel Set Filter Metric
 open scoped Topology ContDiff
 namespace AlmostFlat.Fermi
 variable {g : MetricField} {K : Set Plane} {c : Curve} {b : ℝ → Base}
@@ -5424,7 +5522,7 @@ bound for the radius of a flat ball.
 -/
 
 noncomputable section
-open OMA.S_mo_439242
+open AFModel
 open scoped ContDiff
 namespace AlmostFlat.Fermi
 variable {g : MetricField} {K : Set Plane} {c : Curve}
@@ -5459,7 +5557,7 @@ end
 avoiding the obstacle is an injective proper line. -/
 noncomputable section
 namespace AlmostFlat.Rotation
-open OMA.S_mo_439242 Set
+open AFModel Set
 
 theorem proper {g : MetricField} {K : Set Plane} {c : Curve}
     (hg : hypotheses g K) (hc : completeGeodesic g K c) : ProperLine c := by
@@ -5478,7 +5576,7 @@ linear developments. Select a chart on each ray according to the sign
 of its height velocity. -/
 noncomputable section
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 Set Filter Metric Topology Ends Rotation
+open AFModel Set Filter Metric Topology Ends Rotation
 
 variable {g : MetricField} {K : Set Plane} {F : Coframe g K} {c : Curve}
   {Y Z : Plane ≃ₜ Plane} {L : Plane →L[ℝ] ℝ} {C a : ℝ}
@@ -5613,7 +5711,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 variable {g : MetricField} {K : Set Plane} {E : Extension g K} {F : Flow (E.V E.n)} {u : Plane}
     {S : Section E F} {H : Curve}
 
@@ -5780,7 +5878,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 variable {g : MetricField} {K : Set Plane} {E : Extension g K} {F : Flow (E.V E.n)} {u : Plane}
     {S : Section E F}
 namespace Chart
@@ -5816,7 +5914,7 @@ bounded distance from the identity that is impossible.
 
 noncomputable section
 namespace AlmostFlat.Infinity
-open Set OMA.S_mo_439242 AlmostFlat.Rotation
+open Set AFModel AlmostFlat.Rotation
 
 lemma antipodal_angles {θ : Plane → ℝ} (ct : Continuous θ) {B : ℝ} (hb : 0 ≤ B) :
     ∃ p : Plane, B < ‖p‖ ∧ θ p = θ (-p) := by
@@ -5932,7 +6030,7 @@ noncomputable section
 open Set Filter Metric
 open scoped Topology ContDiff Real
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends
+open AFModel AlmostFlat.Ends
 
 variable {g : MetricField} {K : Set Plane} {c d : Curve} {F : Coframe g K}
 
@@ -6065,7 +6163,7 @@ end
 
 noncomputable section
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 Set Filter Metric Topology Ends Rotation
+open AFModel Set Filter Metric Topology Ends Rotation
 
 variable {g : MetricField} {K : Set Plane}
 
@@ -6109,81 +6207,6 @@ theorem conclusion (hg : hypotheses g K) (hf : FlowExistence g)
 end AlmostFlat.Infinity
 end
 
-/-! Uniform length estimates on a local C¹ arc. The cosine parameter
-keeps the whole real domain inside a single closed segment. -/
-noncomputable section
-open MeasureTheory Set Filter Metric Real
-open scoped ContDiff Topology
-namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends
-
-variable {g : MetricField} {c : Curve}
-
-theorem bounded_arc (hg : riemannian g) {a b B : ℝ}
-    (hc : ∀ t ∈ uIcc a b, ContDiffAt ℝ 1 c t)
-    (hB : ∀ t ∈ uIcc a b, form g (c t) (deriv c t) (deriv c t) ≤ B) :
-    ∃ u : Curve, ContDiff ℝ 1 u ∧ u 0 = c a ∧ u 1 = c b ∧
-      (∀ z, ∃ t ∈ uIcc a b, u z = c t) ∧ pathLength g u ≤ π/2 * Real.sqrt B * dist a b := by
-  let τ : ℝ → ℝ := fun z => a + (1 - Real.cos (π*z))/2 * (b-a)
-  let u : Curve := c ∘ τ
-  have hτ : ContDiff ℝ 1 τ := by unfold τ; fun_prop
-  have hm (z : ℝ) : τ z ∈ uIcc a b := by
-    let r := (1-Real.cos (π*z))/2
-    have hr : r ∈ Icc (0:ℝ) 1 :=
-      ⟨by dsimp [r];linarith [Real.cos_le_one (π*z)],
-       by dsimp [r];linarith [Real.neg_one_le_cos (π*z)]⟩
-    change a + r * (b-a) ∈ uIcc a b
-    rw [show a + r*(b-a) = (1-r) • a + r • b by simp only [smul_eq_mul];ring]
-    exact convex_uIcc a b left_mem_uIcc right_mem_uIcc (sub_nonneg.mpr hr.2)
-      hr.1 (by ring)
-  have hu : ContDiff ℝ 1 u := contDiff_iff_contDiffAt.mpr fun z =>
-    (hc _ (hm z)).comp z hτ.contDiffAt
-  refine ⟨u,hu,by simp [u,τ],by norm_num [u,τ],fun z => ⟨_,hm z,rfl⟩,?_⟩
-  let d := fun z : ℝ => Real.sin (π*z)*π/2 * (b-a)
-  have hd (z : ℝ) : HasDerivAt τ (d z) z := by
-    have ht := ((((((hasDerivAt_id' z).const_mul π).cos).const_sub 1).div_const 2).mul_const
-      (b-a)).const_add a
-    simpa only [d,mul_one,neg_mul,neg_neg] using ht
-  have hv (z : ℝ) : deriv u z = d z • deriv c (τ z) := by
-    exact (((hc _ (hm z)).differentiableAt one_ne_zero).hasDerivAt.scomp z (hd z)).deriv
-  have hform (z : ℝ) : form g (u z) (deriv u z) (deriv u z) =
-      (d z)^2 * form g (u z) (deriv c (τ z)) (deriv c (τ z)) := by
-    rw [hv]
-    simp only [form, Finset.mul_sum, Pi.smul_apply,smul_eq_mul]
-    apply Finset.sum_congr rfl
-    intro i _
-    apply Finset.sum_congr rfl
-    intro j _
-    ring
-  have hder : Continuous (deriv u) := hu.continuous_deriv le_rfl
-  have hg' : ∀ i j, Continuous (fun x => g (u x) i j) := fun i j =>
-    (hg.1 i j).continuous.comp hu.continuous
-  have hf : Continuous (fun z => Real.sqrt (form g (u z) (deriv u z) (deriv u z))) := by
-    apply Continuous.sqrt
-    apply continuous_finsetSum
-    intro i _
-    apply continuous_finsetSum
-    intro j _
-    exact ((hg' i j).mul ((continuous_apply i).comp hder)).mul ((continuous_apply j).comp hder)
-  have hi := intervalIntegral.integral_mono_on
-    (f := fun z => Real.sqrt (form g (u z) (deriv u z) (deriv u z)))
-    (g := fun _ => π/2 * Real.sqrt B * dist a b) (μ := volume) zero_le_one
-    (hf.intervalIntegrable _ _) (continuous_const.intervalIntegrable _ _) (by
-      intro z _
-      rw [hform,Real.sqrt_mul (sq_nonneg _),Real.sqrt_sq_eq_abs]
-      apply le_trans (mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (hB _ (hm z))) (abs_nonneg _))
-      rw [mul_right_comm (π/2), Real.dist_eq, abs_sub_comm a b]
-      apply mul_le_mul_of_nonneg_right _ (Real.sqrt_nonneg _)
-      rw [show d z = Real.sin (π*z)*π/2 * (b-a) from rfl, abs_mul]
-      apply mul_le_mul_of_nonneg_right _ (abs_nonneg _)
-      rw [abs_div,abs_mul,abs_of_pos Real.pi_pos,abs_of_pos (by norm_num : (0:ℝ)<2)]
-      gcongr
-      simpa using mul_le_mul_of_nonneg_right (Real.abs_sin_le_one (π*z)) Real.pi_pos.le)
-  simpa only [pathLength,intervalIntegral.integral_const,sub_zero,one_smul] using hi
-
-end AlmostFlat.Infinity
-end
-
 /-! Gluing integral curves, plus continuous dependence from
 Picard–Lindelöf and the group law. -/
 noncomputable section
@@ -6191,7 +6214,7 @@ open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
 
-open OMA.S_mo_439242
+open AFModel
 
 variable {X : Plane → Plane} {c d : Curve} {U W : Set ℝ}
 
@@ -6305,142 +6328,13 @@ theorem maximal (hX : ContDiff ℝ 1 X) (p : Plane) :
 end LocalIntegral
 end AlmostFlat.Infinity
 end
-
-/-! Metric convergence implies ordinary convergence. Restrict any
-candidate path to the portion after it last meets a fixed sphere. -/
-noncomputable section
-namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 Set Filter Metric intervalIntegral
-
-variable {g : MetricField}
-lemma near (hg : riemannian g) (p : Plane) {ε : ℝ} (he : 0 < ε) :
-    ∃ η : ℝ, 0 < η ∧ ∀ q, distance g q p < η → dist q p < ε := by
-  obtain ⟨m,_,hm,_,hl⟩ := Fermi.elliptic hg (ε+‖p‖)
-  refine ⟨√m*ε,by positivity,fun q hq => ?_⟩
-  by_contra! hn
-  apply hq.not_ge
-  apply le_csInf
-  · exact ⟨_,line q (p-q),line_smooth _ _ _,by simp [line],by simp [line],rfl⟩
-  rintro _ ⟨c,hc,h0,h1,rfl⟩
-  let f (t : ℝ) := dist (c t) p
-  have cf : Continuous f := hc.continuous.dist continuous_const
-  have fe : f 1 ≤ ε := by simp [f,h1,he.le]
-  have ce := isCompact_Icc (a := (0:ℝ)) (b := 1) |>.inter_right
-    (isClosed_eq cf (continuous_const (y := ε)))
-  obtain ⟨b,hb,heq⟩ := intermediate_value_Icc' zero_le_one cf.continuousOn
-    (show ε ∈ Icc (f 1) (f 0) from ⟨fe,by simpa [f,h0] using hn⟩)
-  obtain ⟨t,⟨⟨ht,ht'⟩,htε⟩,hmax⟩ := ce.exists_isMaxOn ⟨b,hb,heq⟩ continuous_id.continuousOn
-  have hsub : ∀ s ∈ Icc t 1, ‖c s‖ ≤ ε+‖p‖ := by
-    rintro s ⟨hs,hs'⟩
-    refine (norm_le_norm_sub_add _ p).trans (add_le_add_left ?_ _)
-    rw [← dist_eq_norm]
-    change f s ≤ ε
-    by_contra! hh
-    obtain ⟨u,hu,hu'⟩ := intermediate_value_Icc' hs' cf.continuousOn
-      (show ε ∈ Icc (f 1) (f s) from ⟨fe,hh.le⟩)
-    have hut : u ≤ t := hmax (show u ∈ Icc (0:ℝ) 1 ∩ {x | f x = ε} from
-      ⟨⟨ht.trans (hs.trans hu.1),hu.2⟩,hu'⟩)
-    exact hh.ne (hu'.symm.trans (congrArg f (le_antisymm (hut.trans hs) hu.1)))
-  have cd := hc.continuous_deriv le_rfl
-  let l (s : ℝ) := √(form g (c s) (deriv c s) (deriv c s))
-  have cl : Continuous l := ((Fermi.energy_cont hg).comp (hc.continuous.prodMk cd)).sqrt
-  have hd : ‖∫ s in t..1, deriv c s‖ = ε := by
-    rw [integral_deriv_eq_sub (fun _ _ => hc.differentiable one_ne_zero _)
-      (cd.intervalIntegrable _ _),h1,← dist_eq_norm,dist_comm]
-    exact htε
-  calc
-    √m*ε = √m*‖∫ s in t..1, deriv c s‖ := by rw [hd]
-    _ ≤ √m*(∫ s in t..1, ‖deriv c s‖) := mul_le_mul_of_nonneg_left
-      (norm_integral_le_integral_norm ht') (Real.sqrt_nonneg _)
-    _ = ∫ s in t..1, √m*‖deriv c s‖ := (integral_const_mul _ _).symm
-    _ ≤ ∫ s in t..1, l s := by
-      refine integral_mono_on ht' ((continuous_const.mul cd.norm).intervalIntegrable _ _)
-        (cl.intervalIntegrable _ _) ?_
-      intro s hs
-      simpa [Real.sqrt_mul hm.le,Real.sqrt_sq (norm_nonneg _)] using
-        Real.sqrt_le_sqrt (hl _ (hsub s hs) (deriv c s)).1
-    _ ≤ pathLength g c := integral_mono_interval ht ht' le_rfl
-      (Eventually.of_forall (fun _ => Real.sqrt_nonneg _)) (cl.intervalIntegrable _ _)
-
-end AlmostFlat.Infinity
-end
-
-/-! Global flows of fields of bounded speed on the given complete plane.
-The maximal time domain is open by construction. At any finite boundary
-time the length bound gives a Cauchy sequence. Completeness and the
-local Picard theorem then extend past this time. -/
 noncomputable section
 open Set Filter Metric Real
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242
+open AFModel
 
-variable {g : MetricField} {X : Plane → Plane} {p : Plane} {U : Set ℝ} {c : Curve}
-
-lemma LocalIntegral.arc (hc : LocalIntegral X c U) (hg : riemannian g)
-    (hX : ContDiff ℝ 1 X) {B : ℝ} (hB : ∀ q, form g q (X q) (X q) ≤ B)
-    {s t : ℝ} (hs : s ∈ U) (ht : t ∈ U) :
-    distance g (c s) (c t) ≤ π/2 * Real.sqrt B * dist s t := by
-  have h := hc.interval.ordConnected.uIcc_subset hs ht
-  obtain ⟨u,hu,ha,hb,_,hmu⟩ := bounded_arc hg (c := c) (a := s) (b := t) (B := B)
-    (fun x hx => hc.smooth hX x (h hx)) (fun x hx => by
-      rw [(hc.solution x (h hx)).deriv]
-      exact hB _)
-  exact (distance_le_length g _ _ u hu ha hb).trans hmu
-
-lemma LocalIntegral.limit (hc : LocalIntegral X c U) (hg : riemannian g)
-    (hcomp : complete g) (hX : ContDiff ℝ 1 X) {B : ℝ}
-    (hB : ∀ q, form g q (X q) (X q) ≤ B) {x : ℕ → ℝ} {t : ℝ}
-    (hx : ∀ i, x i ∈ U) (ht : Tendsto x atTop (𝓝 t)) :
-    ∃ q : Plane, Tendsto (fun i => c (x i)) atTop (𝓝 q) := by
-  have hC := ht.cauchySeq
-  obtain ⟨q,hq⟩ := hcomp (fun i => c (x i)) (by
-    intro ε he
-    let C := π/2 * Real.sqrt B
-    have hC' : 0 < C + 1 := by unfold C;positivity
-    obtain ⟨N,hN⟩ := Metric.cauchySeq_iff.mp hC (ε / (C+1)) (by positivity)
-    refine ⟨N,fun i j hi hj => ?_⟩
-    have hle := (lt_div_iff₀ hC').mp (hN i hi j hj)
-    refine lt_of_le_of_lt (hc.arc hg hX hB (hx i) (hx j)) ?_
-    change C * dist (x i) (x j) < ε
-    nlinarith [dist_nonneg (x := x i) (y := x j)])
-  refine ⟨q,Metric.tendsto_nhds.mpr ?_⟩
-  intro ε he
-  obtain ⟨η,hη,hnear⟩ := near hg q he
-  filter_upwards [hq (gt_mem_nhds hη)] with i hi
-  exact hnear _ hi
-
-lemma LocalIntegral.closed (hc : LocalIntegral X c (domain X p))
-    (h0 : 0 ∈ domain X p) (hp : c 0 = p) (hg : riemannian g)
-    (hcomp : complete g) (hX : ContDiff ℝ 1 X) {B : ℝ}
-    (hB : ∀ q, form g q (X q) (X q) ≤ B) : IsClosed (domain X p) := by
-  apply isClosed_of_closure_subset
-  intro t ht
-  obtain ⟨x,hx,ht'⟩ := mem_closure_iff_seq_limit.mp ht
-  obtain ⟨q,hq⟩ := hc.limit hg hcomp hX hB hx ht'
-  obtain ⟨δ,hδ,a,r,L,K,hr,hpl⟩ := IsPicardLindelof.of_contDiffAt_one
-    (hX.contDiffAt (x := q))
-  have hr' : 0 < (r : ℝ) := by exact_mod_cast hr
-  have hc0 : ∀ᶠ i in atTop, c (x i) ∈ closedBall q (r:ℝ) := hq (closedBall_mem_nhds q hr')
-  have ht0 : ∀ᶠ i in atTop, x i ∈ Ioo (t-δ) (t+δ) :=
-    ht' (Ioo_mem_nhds (by linarith) (by linarith))
-  obtain ⟨i,hc',ht''⟩ := (hc0.and ht0).exists
-  obtain ⟨d,hd,hd'⟩ := (hpl (x i)).exists_eq_forall_mem_Icc_hasDerivWithinAt hc'
-  have hi : LocalIntegral X d (Ioo (x i-δ) (x i+δ)) :=
-    ⟨isOpen_Ioo,isPreconnected_Ioo,fun s hs =>
-      (hd' s (Ioo_subset_Icc_self hs)).hasDerivAt (Icc_mem_nhds hs.1 hs.2)⟩
-  obtain ⟨f,hf,hfc,_⟩ := hc.glue hX hi (hx i) ⟨by linarith,by linarith⟩ hd.symm
-  change x i ∈ Ioo (t-δ) (t+δ) at ht''
-  exact ⟨_,f,hf,Or.inl h0,(hfc h0).trans hp,Or.inr
-    ⟨by linarith [ht''.2],by linarith [ht''.1]⟩⟩
-
-lemma global_integral (hg : riemannian g) (hcomp : complete g)
-    (hX : ContDiff ℝ 1 X) {B : ℝ} (hB : ∀ q, form g q (X q) (X q) ≤ B)
-    (p : Plane) : ∃ c : Curve, c 0 = p ∧ Integral X c := by
-  obtain ⟨c,hc,h0,hp⟩ := LocalIntegral.maximal hX p
-  have h : IsClopen (LocalIntegral.domain X p) :=
-    ⟨hc.closed h0 hp hg hcomp hX hB,hc.isOpen⟩
-  exact ⟨c,hp,fun t => hc.solution _ (by rw [h.eq_univ ⟨0,h0⟩]; trivial)⟩
+variable {X : Plane → Plane}
 
 variable {Φ : Plane → ℝ → Plane}
 
@@ -6506,11 +6400,6 @@ lemma global_continuous (hX : ContDiff ℝ 1 X)
     Function.uncurry_def] using hc.comp (x := (p,t))
     (f := fun z : Plane × ℝ => (Φ z.1 t,z.2-t)) ht
 
-theorem flow_existence (hg : riemannian g) (hcomp : complete g) : FlowExistence g := by
-  rintro X hX ⟨B,hB⟩
-  choose Φ h0 hΦ using global_integral hg hcomp hX hB
-  exact ⟨Φ,global_continuous hX h0 hΦ,h0,hΦ⟩
-
 end AlmostFlat.Infinity
 end
 
@@ -6518,7 +6407,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 variable {g : MetricField} {K : Set Plane} {E : Extension g K} {F : Flow (E.V E.n)} {u : Plane}
     {S : Section E F}
 
@@ -6595,7 +6484,7 @@ noncomputable section
 open Set Filter Metric
 open scoped Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends
+open AFModel AlmostFlat.Ends
 
 variable {g : MetricField} {K : Set Plane} {E : Extension g K}
 
@@ -6706,7 +6595,7 @@ noncomputable section
 open Set Filter Metric
 open scoped ContDiff Topology
 namespace AlmostFlat.Infinity
-open OMA.S_mo_439242 AlmostFlat.Ends AlmostFlat.Rotation
+open AFModel AlmostFlat.Ends AlmostFlat.Rotation
 variable {g : MetricField} {K : Set Plane} {E : Extension g K} {F : Flow (E.V E.n)} {u : Plane}
     {S : Section E F}
 
@@ -6763,11 +6652,476 @@ end Chart
 end AlmostFlat.Infinity
 end
 
-theorem AlmostFlat.solution : OMA.S_mo_439242.Question := by
+/-! The accepted problem assumes geodesic completeness. The fields used
+in the end charts are parallel outside a disk. If an orbit returns to
+the disk arbitrarily close to a finite endpoint, it has a convergent
+subsequence. Otherwise it agrees there with a global geodesic. -/
+noncomputable section
+open Set Filter Metric AFModel
+open scoped ContDiff Topology
+namespace AlmostFlat.Infinity
+
+variable {g : MetricField} {K : Set Plane} {E : Extension g K} {v : Plane}
+  {U : Set ℝ} {p : Plane} {c : Curve}
+
+lemma LocalIntegral.lift_outside (hc : LocalIntegral (E.V v) c U)
+    (hg : riemannian g) {s : ℝ} (hs : s ∈ U) (he : E.R < ‖c s‖) :
+    HasDerivAt (fun t => (c t,E.V v (c t))) (AlmostFlat.flow g (c s,E.V v (c s))) s := by
+  have hp : c s ∉ K := fun h => he.not_ge (E.contains _ h)
+  have h := hc.solution s hs
+  have hd := ((E.smooth_V hg v).differentiable one_ne_zero (c s)).hasFDerivAt.comp_hasDerivAt s h
+  have hA := (((E.F.smooth _ hp).differentiableAt one_ne_zero).hasFDerivAt.comp_hasDerivAt s h).clm_apply hd
+  have hz : HasDerivAt (fun t => E.F.A (c t) (E.V v (c t))) 0 s := by
+    apply (hasDerivAt_const s v).congr_of_eventuallyEq
+    filter_upwards [h.continuousAt.norm (lt_mem_nhds he)] with t ht
+    rw [← E.agrees _ ht,E.apply_V hg]
+  have heq := hA.unique hz
+  rw [E.F.rule _ hp] at heq
+  refine h.prodMk (hd.congr_deriv ?_)
+  apply (E.F.invertible hg hp).injective
+  rw [map_neg]
+  exact eq_neg_of_add_eq_zero_left (by rw [add_comm]; exact heq)
+
+lemma LocalIntegral.follow (hc : LocalIntegral (E.V v) c U)
+    (hg : riemannian g) (hcomp : complete g)
+    {D : Set ℝ} (hD : IsOpen D) (hI : IsPreconnected D) (hu : D ⊆ U)
+    (ho : ∀ t ∈ D, E.R < ‖c t‖) (hn : D.Nonempty) :
+    ∃ f : Curve, Continuous f ∧ EqOn c f D := by
+  obtain ⟨a,ha⟩ := hn
+  let x := fun t => (c t,E.V v (c t))
+  obtain ⟨z,hz,hz'⟩ := hcomp (x a).1 (x a).2
+  let y := fun t => z (t-a)
+  have h0 : x a = y a := by simp only [y,sub_self,hz]
+  have hy (t : ℝ) : HasDerivAt y (AlmostFlat.flow g (y t)) t := by
+    have ht := (hz' (t-a)).scomp t ((hasDerivAt_id' t).sub_const a)
+    rw [one_smul] at ht
+    exact ht
+  have hx (t : ℝ) (ht : t ∈ D) : HasDerivAt x (AlmostFlat.flow g (x t)) t :=
+    hc.lift_outside hg (hu ht) (ho t ht)
+  have hstep (t : ℝ) (ht : t ∈ D) : ∀ᶠ s in 𝓝 t, x t = y t ↔ x s = y s := by
+    have cx := (hx t ht).continuousAt
+    have cy := (hy t).continuousAt
+    by_cases e : x t = y t
+    · obtain ⟨L,S,hS,hL⟩ := (smooth_flow hg).locallyLipschitz (x t)
+      have hS' : S ∈ 𝓝 (y t) := e ▸ hS
+      have ex : ∀ᶠ s in 𝓝 t, HasDerivAt x (AlmostFlat.flow g (x s)) s :=
+        (eventually_mem_set.mpr (hD.mem_nhds ht)).mono hx
+      have he := ODE_solution_unique_of_eventually (v := fun _ => AlmostFlat.flow g)
+        (s := fun _ => S) (Eventually.of_forall fun _ => hL) (ex.and (cx hS))
+        ((Eventually.of_forall hy).and (cy hS')) e
+      exact he.mono fun _ h => iff_of_true e h
+    · filter_upwards [(cx.sub cy) (isOpen_ne.mem_nhds (sub_ne_zero.mpr e))] with s hs
+      exact iff_of_false e (sub_ne_zero.mp hs)
+  refine ⟨fun t => (y t).1, (continuous_iff_continuousAt.mpr fun t => (hy t).continuousAt).fst,?_⟩
+  intro s hs
+  have e := hI.induction₂ (fun r t => x r = y r ↔ x t = y t)
+    (fun t ht => (hstep t ht).filter_mono nhdsWithin_le_nhds)
+    (fun _ _ _ _ _ _ e f => e.trans f) (fun _ _ _ _ e => e.symm) ha hs
+  exact congrArg Prod.fst (e.mp h0)
+
+lemma LocalIntegral.accumulate (hc : LocalIntegral (E.V v) c U)
+    (hg : riemannian g) (hcomp : complete g) {t : ℝ} (ht : t ∈ closure U) :
+    ∃ x : ℕ → ℝ, (∀ i, x i ∈ U) ∧ Tendsto x atTop (𝓝 t) ∧
+      ∃ q : Plane, Tendsto (fun i => c (x i)) atTop (𝓝 q) := by
+  by_cases h : t ∈ closure (U ∩ c ⁻¹' closedBall 0 E.R)
+  · obtain ⟨x,hx,hxt⟩ := mem_closure_iff_seq_limit.mp h
+    obtain ⟨q,_,σ,hσ,hq⟩ := (isCompact_closedBall (0 : Plane) E.R).tendsto_subseq
+      (x := fun i => c (x i)) (fun i => (hx i).2)
+    exact ⟨x ∘ σ,fun i => (hx _).1,hxt.comp hσ.tendsto_atTop,q,hq⟩
+  obtain ⟨a,b,⟨ha,hb⟩,hsub⟩ := mem_nhds_iff_exists_Ioo_subset.mp
+    (isClosed_closure.isOpen_compl.mem_nhds h)
+  let D := U ∩ Ioo a b
+  have ho : IsOpen D := hc.isOpen.inter isOpen_Ioo
+  have hi : IsPreconnected D := isPreconnected_iff_ordConnected.mpr
+    (hc.interval.ordConnected.inter isPreconnected_Ioo.ordConnected)
+  have hout : ∀ s ∈ D, E.R < ‖c s‖ := by
+    intro s hs
+    by_contra! hle
+    exact hsub hs.2 (subset_closure ⟨hs.1,mem_closedBall.mpr (by simpa using hle)⟩)
+  obtain ⟨x,hx,hxt⟩ := mem_closure_iff_seq_limit.mp ht
+  have hD : ∀ᶠ i in atTop, x i ∈ D :=
+    (hxt.eventually (Ioo_mem_nhds ha hb)).mono fun i h' => ⟨hx i,h'⟩
+  obtain ⟨i,hi'⟩ := hD.exists
+  obtain ⟨f,hf,he⟩ := hc.follow hg hcomp ho hi inter_subset_left hout ⟨x i,hi'⟩
+  exact ⟨x,hx,hxt,f t, (hf.continuousAt.tendsto.comp hxt).congr'
+    (hD.mono fun _ h' => (he h').symm)⟩
+
+lemma LocalIntegral.closed (hc : LocalIntegral (E.V v) c (domain (E.V v) p))
+    (h0 : 0 ∈ domain (E.V v) p) (hp : c 0 = p) (hg : riemannian g)
+    (hcomp : complete g) : IsClosed (domain (E.V v) p) := by
+  let X := E.V v
+  have hX := E.smooth_V hg v
+  apply isClosed_of_closure_subset
+  intro t ht
+  obtain ⟨x,hx,ht',q,hq⟩ := hc.accumulate hg hcomp ht
+  obtain ⟨δ,hδ,a,r,L,K,hr,hpl⟩ := IsPicardLindelof.of_contDiffAt_one
+    (hX.contDiffAt (x := q))
+  have hr' : 0 < (r : ℝ) := by exact_mod_cast hr
+  have hc0 : ∀ᶠ i in atTop, c (x i) ∈ closedBall q (r:ℝ) := hq (closedBall_mem_nhds q hr')
+  have ht0 : ∀ᶠ i in atTop, x i ∈ Ioo (t-δ) (t+δ) :=
+    ht' (Ioo_mem_nhds (by linarith) (by linarith))
+  obtain ⟨i,hc',ht''⟩ := (hc0.and ht0).exists
+  obtain ⟨d,hd,hd'⟩ := (hpl (x i)).exists_eq_forall_mem_Icc_hasDerivWithinAt hc'
+  have hi : LocalIntegral X d (Ioo (x i-δ) (x i+δ)) :=
+    ⟨isOpen_Ioo,isPreconnected_Ioo,fun s hs =>
+      (hd' s (Ioo_subset_Icc_self hs)).hasDerivAt (Icc_mem_nhds hs.1 hs.2)⟩
+  obtain ⟨f,hf,hfc,_⟩ := hc.glue hX hi (hx i) ⟨by linarith,by linarith⟩ hd.symm
+  change x i ∈ Ioo (t-δ) (t+δ) at ht''
+  exact ⟨_,f,hf,Or.inl h0,(hfc h0).trans hp,Or.inr
+    ⟨by linarith [ht''.2],by linarith [ht''.1]⟩⟩
+
+lemma global_integral (hg : riemannian g) (hcomp : complete g)
+    (E : Extension g K) (v : Plane) (p : Plane) :
+    ∃ c : Curve, c 0 = p ∧ Integral (E.V v) c := by
+  obtain ⟨c,hc,h0,hp⟩ := LocalIntegral.maximal (E.smooth_V hg v) p
+  have h : IsClopen (LocalIntegral.domain (E.V v) p) :=
+    ⟨hc.closed h0 hp hg hcomp,hc.isOpen⟩
+  exact ⟨c,hp,fun t => hc.solution _ (by rw [h.eq_univ ⟨0,h0⟩]; trivial)⟩
+
+theorem flow_existence (hg : riemannian g) (hcomp : complete g) : FlowExistence g := by
+  intro K E v
+  choose Φ h0 hΦ using global_integral hg hcomp E v
+  exact ⟨Φ,global_continuous (E.smooth_V hg v) h0 hΦ,h0,hΦ⟩
+
+end AlmostFlat.Infinity
+end
+
+theorem AlmostFlat.solution : AFModel.Question := by
   intro g K c d hg hc hd
   exact AlmostFlat.Infinity.conclusion hg
     (AlmostFlat.Infinity.flow_existence hg.1 hg.2.1)
     (fun C hu he => C.good hg.1 hu he) hc hd
 
+noncomputable section
+namespace AFBridge
+open scoped ContDiff
+open AFModel
+open OMA.S_mo_439242 (Point PlaneMetric det inverseEntry coordinateDeriv gaussCurvature)
+
+/-- Positive definiteness in the two coordinate presentations, by completing the square. -/
+theorem riem (m : PlaneMetric) : riemannian (metric m) := by
+  refine ⟨fun i j => (m.smooth i j).comp smooth_toPoint,
+    fun p i j => m.symmetric i j (toPoint p), ?_⟩
+  intro p v hv
+  obtain ⟨ha, hd⟩ := m.positive (toPoint p)
+  apply (mul_pos_iff_of_pos_left ha).mp
+  simp only [form, Fin.sum_univ_two, metric, Matrix.of_apply, m.symmetric 1 0]
+  set a := m.g 0 0 (toPoint p)
+  set b := m.g 0 1 (toPoint p)
+  set d := m.g 1 1 (toPoint p)
+  have he : a * (a * v 0 * v 0 + b * v 0 * v 1 + (b * v 1 * v 0 + d * v 1 * v 1)) =
+      (a * v 0 + b * v 1) ^ 2 + (a * d - b ^ 2) * (v 1) ^ 2 := by ring
+  rw [he]
+  by_cases hz : v 1 = 0
+  · have hn : v 0 ≠ 0 := by
+      intro hh
+      apply hv
+      funext i
+      fin_cases i
+      · exact hh
+      · exact hz
+    simp only [hz, mul_zero, add_zero, zero_pow (by decide : 2 ≠ 0)]
+    exact sq_pos_of_ne_zero (mul_ne_zero ha.ne' hn)
+  · exact add_pos_of_nonneg_of_pos (sq_nonneg _) (mul_pos hd (sq_pos_of_ne_zero hz))
+
+lemma metric_entry (m : PlaneMetric) (p : Point) (i j : Axis) :
+    metric m (toPlane p) i j = m.g i j p := by
+  simp only [metric, Matrix.of_apply, point_plane]
+
+theorem det_eq (m : PlaneMetric) (p : Point) :
+    (metric m (toPlane p)).det = det m p := by
+  simp only [Matrix.det_fin_two, metric_entry, m.symmetric 1 0, det, sq]
+
+lemma inverse_entry (m : PlaneMetric) (p : Point) (k l : Axis) :
+    (metric m (toPlane p))⁻¹ k l = inverseEntry m k l p := by
+  rw [Matrix.inv_def, det_eq, Matrix.smul_apply, Ring.inverse_eq_inv, smul_eq_mul,
+    Matrix.adjugate_fin_two, inverseEntry, div_eq_mul_inv, mul_comm]
+  fin_cases k <;> fin_cases l <;> simp [metric_entry, m.symmetric 1 0]
+
+/-- The two directional derivatives are the ordinary partial derivatives. -/
+lemma coordinate_eq (i : Axis) (f : Plane → ℝ) (F : Point → ℝ)
+    (hf : ContDiff ℝ ∞ f) (he : ∀ x, f (toPlane x) = F x) (p : Point) :
+    coordDeriv i f (toPlane p) = coordinateDeriv i F p := by
+  have hd := (hf.differentiable (by simp) (toPlane p)).hasFDerivAt
+  fin_cases i
+  · have h : HasDerivAt (fun x : ℝ => toPlane (x, p.2)) (Pi.single 0 (1 : ℝ)) p.1 := by
+      rw [hasDerivAt_pi]
+      intro j
+      fin_cases j
+      · simpa [toPlane, OMA.S_mo_439242.coord] using hasDerivAt_id' p.1
+      · simpa [toPlane, OMA.S_mo_439242.coord] using hasDerivAt_const p.1 p.2
+    have hd' := hd.comp_hasDerivAt _ h
+    simpa [coordinateDeriv, coordDeriv, Function.comp_def, he] using hd'.deriv.symm
+  · have h : HasDerivAt (fun y : ℝ => toPlane (p.1, y)) (Pi.single 1 (1 : ℝ)) p.2 := by
+      rw [hasDerivAt_pi]
+      intro j
+      fin_cases j
+      · simpa [toPlane, OMA.S_mo_439242.coord] using hasDerivAt_const p.2 p.1
+      · simpa [toPlane, OMA.S_mo_439242.coord] using hasDerivAt_id' p.2
+    have hd' := hd.comp_hasDerivAt _ h
+    simpa [coordinateDeriv, coordDeriv, Function.comp_def, he] using hd'.deriv.symm
+
+theorem christ (m : PlaneMetric) (k i j : Fin 2) (p : Point) :
+    christoffel (metric m) k i j (toPlane p) = OMA.S_mo_439242.christoffel m k i j p := by
+  have h (a b l : Axis) :
+      coordDeriv a (fun x => metric m x b l) (toPlane p) = coordinateDeriv a (m.g b l) p :=
+    coordinate_eq a _ _ ((riem m).1 b l) (fun x => metric_entry m x b l) p
+  simp only [christoffel, OMA.S_mo_439242.christoffel, inverse_entry, h]
+  ring
+
+theorem gauss (m : PlaneMetric) (p : Point) :
+    gaussian (metric m) (toPlane p) = gaussCurvature m p := by
+  have h (a k i j : Axis) :
+      coordDeriv a (christoffel (metric m) k i j) (toPlane p) =
+      coordinateDeriv a (OMA.S_mo_439242.christoffel m k i j) p :=
+    coordinate_eq a _ _ (AlmostFlat.smooth_christoffel (riem m) k i j) (christ m k i j) p
+  unfold gaussian gaussCurvature
+  rw [det_eq]
+  congr 1
+  apply Finset.sum_congr rfl
+  intro k _
+  simp only [metric_entry, m.symmetric k 0, curvatureComponent, h, christ]
+
+end AFBridge
+end
+
+noncomputable section
+namespace AFBridge
+
+open AFModel OMA.S_mo_439242
+open scoped ContDiff
+
+lemma curve_smooth {n : ℕ} {c : ℝ → Point} (hc : ContDiff ℝ n c) :
+    ContDiff ℝ n (curve c) :=
+  (smooth_toPlane.of_le (WithTop.coe_le_coe.mpr le_top)).comp hc
+
+lemma curve_deriv {c : ℝ → Point} (hc : ContDiff ℝ 1 c) (t : ℝ) :
+    deriv (curve c) t = toPlane (velocity c t) := by
+  apply HasDerivAt.deriv
+  apply hasDerivAt_pi.mpr
+  intro i
+  fin_cases i
+  · exact ((hc.fst.differentiable one_ne_zero) t).hasDerivAt
+  · simpa [curve, toPlane, coord, velocity] using
+      ((hc.snd.differentiable one_ne_zero) t).hasDerivAt
+
+lemma curve_covariant {m : PlaneMetric} {c V : ℝ → Point}
+    (hc : ContDiff ℝ 1 c) (hV : ContDiff ℝ 1 V) (t : ℝ)
+    (ht : ∀ k, covariantDeriv m c V t k = 0) :
+    deriv (curve V) t +
+      connection (metric m) (curve c t) (deriv (curve c) t) (curve V t) = 0 := by
+  rw [curve_deriv hc, curve_deriv hV]
+  funext k
+  simp only [Pi.add_apply, Pi.zero_apply, connection, curve, christ]
+  exact ht k
+
+lemma curve_geodesic {m : PlaneMetric} {c : ℝ → Point} (hc : geodesic m c) (t : ℝ) :
+    deriv (deriv (curve c)) t +
+      connection (metric m) (curve c t) (deriv (curve c) t) (deriv (curve c) t) = 0 := by
+  have h₁ : ContDiff ℝ 1 c := hc.1.of_le (by simp)
+  have h₂ : ContDiff ℝ 2 c := hc.1.of_le (WithTop.coe_le_coe.mpr le_top)
+  have hv : ContDiff ℝ 1 (velocity c) :=
+    (ContDiff.deriv' h₂.fst).prodMk (ContDiff.deriv' h₂.snd)
+  have he : deriv (curve c) = curve (velocity c) := funext (curve_deriv h₁)
+  simpa only [he] using curve_covariant h₁ hv t (hc.2 t)
+
+theorem geodesic_flow {m : PlaneMetric} {c : ℝ → Point} (hc : geodesic m c) (t : ℝ) :
+    HasDerivAt (fun s => (curve c s, deriv (curve c) s))
+      (AlmostFlat.flow (metric m) (curve c t, deriv (curve c) t)) t := by
+  have h₂ : ContDiff ℝ 2 (curve c) := curve_smooth (n := 2) (hc.1.of_le (WithTop.coe_le_coe.mpr le_top))
+  have h₁ : ContDiff ℝ 1 (deriv (curve c)) := ContDiff.deriv' h₂
+  have h := (h₂.differentiable (by norm_num) t).hasDerivAt.prodMk
+    (h₁.differentiable one_ne_zero t).hasDerivAt
+  rw [eq_neg_of_add_eq_zero_left (curve_geodesic hc t)] at h
+  exact h
+
+/-- A geodesic at rest anywhere is the stationary solution everywhere. -/
+theorem exterior {m : PlaneMetric} {K : Set Point} {c : ℝ → Point}
+    (hc : exteriorGeodesic m K c) :
+    completeGeodesic (metric m) (coreSet K) (curve c) := by
+  refine ⟨curve_smooth (n := 2) (hc.1.1.of_le (WithTop.coe_le_coe.mpr le_top)), fun t =>
+    ⟨?_, ?_, curve_geodesic hc.1 t⟩⟩
+  · simpa [coreSet, curve] using hc.2.2 t
+  intro h
+  let y : ℝ → Plane × Plane := fun _ => (curve c t, 0)
+  have hy (u : ℝ) : HasDerivAt y (AlmostFlat.flow (metric m) (y u)) u := by
+    have he : AlmostFlat.flow (metric m) (y u) = 0 := by
+      ext i <;> simp [y, AlmostFlat.flow, connection]
+    rw [he]
+    exact hasDerivAt_const _ _
+  have h0 := AlmostFlat.flow_unique (riem m) (geodesic_flow hc.1) hy
+    (a := t) (by simp [y, h]) 0
+  have hv : deriv (curve c) 0 = 0 := congrArg Prod.snd h0
+  rw [curve_deriv (hc.1.1.of_le (by simp))] at hv
+  exact hc.2.1 ((point_plane _).symm.trans (congrArg toPoint hv))
+
+theorem transport {m : PlaneMetric} {K : Set Point} {p v q w : Point}
+    (h : transports m K p v q w) :
+    AlmostFlat.carry (metric m) (coreSet K) (toPlane p, toPlane v) (toPlane q, toPlane w) := by
+  obtain ⟨c, V, hc, hV, hp, hq, hv, hw, hK, hT⟩ := h
+  refine ⟨curve c, curve V, curve_smooth (n := 1) hc, curve_smooth (n := 1) hV,
+    congrArg toPlane hp, congrArg toPlane hq, congrArg toPlane hv, congrArg toPlane hw,
+    fun t ht => ⟨?_, curve_covariant hc hV t (hT t ht)⟩⟩
+  simpa [coreSet, curve] using hK t ht
+
+lemma length_eq (m : PlaneMetric) {c : ℝ → Point} (hc : ContDiff ℝ 1 c) :
+    pathLength (metric m) (curve c) = ∫ t in (0 : ℝ)..1, speed m c t := by
+  unfold pathLength
+  simp only [curve_deriv hc, form, speed, curve, metric_entry]
+  rfl
+
+theorem dist_eq (m : PlaneMetric) (p q : Point) :
+    planeDist m p q = distance (metric m) (toPlane p) (toPlane q) := by
+  unfold planeDist distance
+  apply congrArg sInf
+  ext r
+  constructor
+  · rintro ⟨c, hc, hp, hq, hr⟩
+    exact ⟨curve c, curve_smooth (n := 1) hc, congrArg toPlane hp, congrArg toPlane hq,
+      (length_eq m hc).trans hr.symm⟩
+  · rintro ⟨u, hu, hp, hq, hr⟩
+    let c := toPoint ∘ u
+    have hc : ContDiff ℝ 1 c := (smooth_toPoint.of_le (by simp)).comp hu
+    have he : curve c = u := funext fun t => plane_point (u t)
+    refine ⟨c, hc, (congrArg toPoint hp).trans (point_plane p),
+      (congrArg toPoint hq).trans (point_plane q), ?_⟩
+    rw [← length_eq m hc, he, hr]
+
+end AFBridge
+end
+
+noncomputable section
+namespace AFBridge
+open AFModel Set MeasureTheory
+open OMA.S_mo_439242 (Point PlaneMetric completeMetric det gaussCurvature)
+
+/-- Reindex the integral using the volume-preserving coordinate equivalence. -/
+theorem curvature_integral (m : PlaneMetric) {K : Set Point} (hK : IsCompact K) :
+    (∫ q in coreSet K, gaussian (metric m) q * Real.sqrt (metric m q).det) =
+    ∫ p in K, gaussCurvature m p * Real.sqrt (det m p) := by
+  let f (p : Point) := gaussCurvature m p * Real.sqrt (det m p)
+  have hq (q : Plane) :
+      gaussian (metric m) q * Real.sqrt (metric m q).det = f (toPoint q) := by
+    simpa only [gauss, det_eq, plane_point, f] using
+      congrArg₂ (fun a b : ℝ => a * Real.sqrt b) (gauss m (toPoint q)) (det_eq m (toPoint q))
+  simp_rw [hq]
+  change (∫ q in coreSet K, f (toPoint q)) = ∫ p in K, f p
+  unfold coreSet
+  rw [← integral_indicator (hK.isClosed.measurableSet.preimage smooth_toPoint.continuous.measurable),
+    ← integral_indicator hK.isClosed.measurableSet]
+  refine Eq.trans ?_ ((volume_preserving_finTwoArrow ℝ).integral_comp' (K.indicator f))
+  apply integral_congr_ae
+  filter_upwards with q
+  change (toPoint ⁻¹' K).indicator (fun q => f (toPoint q)) q = K.indicator f (toPoint q)
+  by_cases h : toPoint q ∈ K <;> simp [Set.indicator, h]
+
+/-- Transfer the hypotheses in the statement, using geodesic completeness directly. -/
+theorem convert_hypotheses {m : PlaneMetric} {K : Set Point} (hc : completeMetric m)
+    (hk : IsCompact K) (hi : IsPreconnected K)
+    (hflat : ∀ p ∉ K, gaussCurvature m p = 0)
+    (hint : (∫ p in K, gaussCurvature m p * Real.sqrt (det m p)) = 0) :
+    hypotheses (metric m) (coreSet K) := by
+  have hset : coreSet K = toPlane '' K := by
+    ext q
+    constructor
+    · exact fun h => ⟨toPoint q, h, plane_point q⟩
+    · rintro ⟨p,hp,rfl⟩
+      simpa only [coreSet, mem_preimage, point_plane] using hp
+  refine ⟨riem m, ?_, ?_, ?_, ?_, (curvature_integral m hk).trans hint⟩
+  · intro p v
+    obtain ⟨c,hg,hp,hv⟩ := hc (toPoint p) (toPoint v)
+    refine ⟨fun s => (curve c s, deriv (curve c) s), ?_, geodesic_flow hg⟩
+    refine Prod.ext ((congrArg toPlane hp).trans (plane_point p)) ?_
+    exact (curve_deriv (hg.1.of_le (by simp)) 0).trans
+      ((congrArg toPlane hv).trans (plane_point v))
+  · rw [hset]
+    exact hk.image smooth_toPlane.continuous
+  · rw [hset]
+    exact hi.image toPlane smooth_toPlane.continuous.continuousOn
+  · intro q hq
+    simpa only [plane_point] using (gauss m (toPoint q)).trans (hflat _ hq)
+
+end AFBridge
+end
+
+noncomputable section
+namespace AFBridge
+
+open AFModel OMA.S_mo_439242
+
+lemma line_iff_smul {w v : Point} (hv : v ≠ 0) :
+    sameTangentLine w v ↔ ∃ a : ℝ, toPlane w = a • toPlane v := by
+  unfold sameTangentLine
+  constructor
+  · intro h
+    by_cases h₁ : v.1 = 0
+    · have h₂ : v.2 ≠ 0 := fun he => hv (Prod.ext h₁ he)
+      refine ⟨w.2 / v.2, ?_⟩
+      funext i
+      fin_cases i <;> simp [toPlane, coord] <;> field_simp
+      linarith
+    · refine ⟨w.1 / v.1, ?_⟩
+      funext i
+      fin_cases i <;> simp [toPlane, coord] <;> field_simp
+      linarith
+  · rintro ⟨a, ha⟩
+    have h₁ : w.1 = a * v.1 := congrFun ha 0
+    have h₂ : w.2 = a * v.2 := by
+      simpa [toPlane, coord] using congrFun ha 1
+    rw [h₁, h₂]
+    ring
+
+/-- The parallel frame gives the same comparison at arbitrary times as at
+the given initial times, independently of the supplied connecting path. -/
+theorem parallel_iff {m : PlaneMetric} {K : Set Point} {c d : ℝ → Point} {w : Point}
+    (hg : hypotheses (metric m) (coreSet K))
+    (hc : exteriorGeodesic m K c) (hd : exteriorGeodesic m K d)
+    (h : transports m K (c 0) (velocity c 0) (d 0) w) :
+    parallel (metric m) (coreSet K) (curve c) (curve d) ↔ sameTangentLine w (velocity d 0) := by
+  obtain ⟨F⟩ := AlmostFlat.Rotation.parallel_frame hg
+  have hc' := exterior hc
+  have hd' := exterior hd
+  have tr : AlmostFlat.carry (metric m) (coreSet K)
+      (curve c 0, deriv (curve c) 0) (curve d 0, toPlane w) := by
+    rw [curve_deriv (hc.1.1.of_le (by simp))]
+    exact transport h
+  have hF : F.velocity (curve c) = F.A (curve d 0) (toPlane w) :=
+    (F.carry_constant tr).2.2
+  rw [line_iff_smul hd.2.1, ← curve_deriv (hd.1.1.of_le (by simp))]
+  constructor
+  · rintro ⟨s, t, u, V, a, hu, hV, h₀, h₁, -, v₀, v₁, hT⟩
+    have mid : AlmostFlat.carry (metric m) (coreSet K)
+        (curve c s, deriv (curve c) s) (curve d t, a • deriv (curve d) t) :=
+      ⟨u, V, hu, hV, h₀, h₁, v₀, v₁, hT⟩
+    have he : F.A (curve c s) (deriv (curve c) s) =
+        F.A (curve d t) (a • deriv (curve d) t) := (F.carry_constant mid).2.2
+    rw [F.constant_velocity hc', map_smul, F.constant_velocity hd'] at he
+    refine ⟨a, (F.invertible hg.1 (hd'.2 0).1).injective ?_⟩
+    rw [← hF, map_smul]
+    exact he
+  · rintro ⟨a, ha⟩
+    have hn : a ≠ 0 := by
+      intro hz
+      apply F.nonzero hg.1 hc'
+      rw [hF, ha, hz, zero_smul, map_zero]
+    obtain ⟨u, V, hu, hV, h₀, h₁, v₀, v₁, hT⟩ := tr
+    exact ⟨0, 0, u, V, a, hu, hV, h₀, h₁, hn, v₀, v₁.trans ha, hT⟩
+
+end AFBridge
+end
+
+open AFBridge in
 theorem OMA.solution : type_of% @OMA.S_mo_439242.main := by
-  exact AlmostFlat.solution
+  intro m K hcomp hk hi hflat hint c d hc hd w hw
+  have hg := convert_hypotheses hcomp hk hi hflat hint
+  have h := AlmostFlat.solution _ _ _ _ hg (exterior hc) (exterior hd)
+  have he := parallel_iff hg hc hd hw
+  constructor
+  · intro hn
+    obtain ⟨s,t,eq⟩ := h.1 (mt he.mp hn)
+    exact ⟨s,t,by simpa only [curve,point_plane] using congrArg toPoint eq⟩
+  · intro hp
+    obtain ⟨B,hB⟩ := h.2 (he.mpr hp)
+    refine ⟨B,fun s => ?_⟩
+    obtain ⟨t,ht⟩ := hB s
+    exact ⟨t,by rw [dist_eq]; exact ht⟩

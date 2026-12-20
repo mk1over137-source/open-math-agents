@@ -389,14 +389,27 @@ landed_in_main() {  # 0 landed, 1 not (a main past MAIN without the tip in its l
 }
 
 # The one-by-one merge (v1), used when the group commit hands a request back.
+remember_credit_intent() {
+  local intent=${OMA_CREDIT_INTENT:-} blob=${pooled_blob:-$BLOB} row previous
+  [[ -n $intent ]] || return 0
+  # The group's push can finish after this member dies. Keep the pinned file with its trusted review row.
+  [[ $blob =~ ^[0-9a-f]{40}$ ]] || fail "cannot preserve exact merge credit intent" 3
+  printf -v row '%s\t%s\t%s\t%s' "$PR" "$HEAD_SHA" "$FPATH" "$blob"
+  if [[ -r $intent ]] && IFS= read -r previous < "$intent" && [[ $previous == "$row" ]]; then return 0; fi
+  mkdir -p -- "${intent%/*}" &&
+    printf '%s\n' "$row" > "$intent.$$" &&
+    mv -f -- "$intent.$$" "$intent" || fail "cannot preserve exact merge credit intent" 3
+}
+
 merge_alone() {
   ensure_head
   [[ -z $pooled_blob ]] || fail "checked addition needs a confirmed group" 3
-  local TRY C OUT MAIN CHANGES TREE RES PRC
+  local TRY C OUT MAIN CHANGES TREE RES PRC t_push
   publisher_owns_main && fail "publisher owns main" 3
   for TRY in 1 2 3 4 5 6 7 8 9 10; do
     flock -w 1200 8 || fail "main locked"
     publisher_owns_main && { flock -u 8; fail "publisher owns main" 3; }   # (checked again under the lock)
+    remember_credit_intent
     writer_pacing_ready || fail "writer cooldown" 3
     timeout -k 5 "$FETCH_TIMEOUT" $G fetch -q --no-tags --depth 1 origin main || { flock -u 8; sleep 5; continue; }
     MAIN=$($G rev-parse FETCH_HEAD)
@@ -414,8 +427,13 @@ merge_alone() {
     CHANGES=$($G diff-tree -r --name-status "$MAIN" "$TREE")
     [ "$CHANGES" = "$(printf 'A\t%s' "$FPATH")" ] || [ "$CHANGES" = "$(printf 'M\t%s' "$FPATH")" ] || fail "unexpected change: $CHANGES"
     C=$($G "${ID[@]}" commit-tree "$TREE" -p "$MAIN" -p "$HEAD_SHA" -m "$MSG") || fail "cannot commit"
-    if OUT=$(writer_transport timeout -k 5 "$PUSH_TIMEOUT" $G -c push.negotiate=true push -q origin "$C:refs/heads/main" 2>&1); then echo "$C"; exit 0
-    else PRC=$?; [[ $PRC == 124 || $PRC == 137 ]] && OUT+=" (push timed out after ${PUSH_TIMEOUT} s)"; fi
+    # One merge commit: no push.negotiate. Its fetch listed every ref and took up to ~2 min under load (19 Dec);
+    # without it the pack only adds this head's objects. Timed per push so the change can be checked.
+    t_push=$(date +%s%N)
+    if OUT=$(writer_transport timeout -k 5 "$PUSH_TIMEOUT" $G -c push.negotiate=false push -q origin "$C:refs/heads/main" 2>&1); then
+      echo "single push: rc=0 ms=$(( ($(date +%s%N) - t_push) / 1000000 )) negotiate=off" >&2; echo "$C"; exit 0
+    else PRC=$?; echo "single push: rc=$PRC ms=$(( ($(date +%s%N) - t_push) / 1000000 )) negotiate=off" >&2
+      [[ $PRC == 124 || $PRC == 137 ]] && OUT+=" (push timed out after ${PUSH_TIMEOUT} s)"; fi
     if [[ $OUT == *"push timed out after"* ]]; then
       # Never fall through to the single-parent push after a timeout: the two-parent push may still land.
       if refs_landed "$C"; then echo "$C"; exit 0; fi
@@ -498,6 +516,8 @@ trap 'rm -f -- "$Q/req/.$RID" "$Q/req/$RID" "$Q/req/.rq.$RID" "$Q/req/.t0.$RID" 
 [[ ! ${OMA_VERDICT_T0:-} =~ ^[1-9][0-9]{9}$ ]] || printf '%s\n' "$OMA_VERDICT_T0" > "$Q/req/.t0.$RID" || :
 REQUEST_SOURCE=$MYREPO
 [[ -z $pooled_blob ]] || REQUEST_SOURCE=-
+publisher_owns_main && fail "publisher owns main" 3
+remember_credit_intent
 if ! { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$PR" "$HEAD_SHA" "$FPATH" "$MODE" "$$" \
           "$(printf '%s' "$MSG" | base64 -w0)" "$REQUEST_SOURCE" > "$Q/req/.$RID" &&
        mv "$Q/req/.$RID" "$Q/req/$RID"; }; then
@@ -852,12 +872,47 @@ fetch_slot_batch() (
   [[ $actual == "$(printf '%s commit\n' "${pins[@]}")" ]]
 )
 
+# 17 Dec: half the leads fetched main from GitHub (23-105 s, one 90 s failure) because pushes had moved main past the
+# leader's slot. The live-confirmed main is usually already in the runner base or in a newer worker slot: copy that
+# exact commit from there (fetch_slot_batch, OMA_LOCAL_MAIN_TIMEOUT default 20 s, 5-30), else GitHub as before.
+# OMA_LOCAL_MAIN_COPY=0 turns it off. Ticks: gmmainlocal (copied) | gmmainlocalfail (found, copy failed).
+local_main_limit() {
+  local t=${OMA_LOCAL_MAIN_TIMEOUT:-20}
+  if [[ $t =~ ^-[0-9]+$ ]]; then t=5
+  elif [[ $t =~ ^[0-9]+$ ]]; then
+    while [[ $t == 0?* ]]; do t=${t#0}; done
+    if (( ${#t} > 2 )); then t=30; else t=$((10#$t)); fi
+  else t=20; fi
+  (( t < 5 )) && t=5; (( t > 30 )) && t=30
+  echo "$t"
+}
+copy_local_main() {
+  local sha=$1 cand src="" mine
+  [[ ${OMA_LOCAL_MAIN_COPY:-1} == 1 && $sha =~ ^[0-9a-f]{40}$ && -n ${GITHUB_WORKSPACE:-} ]] || return 1
+  mine=$(cd "$MYREPO" 2>/dev/null && pwd -P) || return 1
+  for cand in "$GITHUB_WORKSPACE/base/.git" "$GITHUB_WORKSPACE"/base_*/.git; do
+    [[ -d $cand/objects && ! -e $cand/objects/info/alternates && $cand != *$'\n'* && $cand != *$'\t'* ]] || continue
+    [[ $(cd "$cand" && pwd -P) != "$mine" ]] || continue
+    git --git-dir="$cand" --no-lazy-fetch cat-file -e "$sha^{commit}" 2>/dev/null || continue
+    src=$(cd "$cand" && pwd -P); break
+  done
+  [[ -n $src ]] || return 1
+  if SLOT_BATCH_LIMIT=$(local_main_limit) fetch_slot_batch "main"$'\t'"$sha"$'\t'"$src" 2>/dev/null &&
+     $G --no-lazy-fetch cat-file -e "$sha^{commit}" 2>/dev/null; then
+    gm_tick gmmainlocal; return 0
+  fi
+  rm -f gm-slot-batch.rc; gm_tick gmmainlocalfail; return 1
+}
 fetch_group() {
   local verified_main=${1:-} source_ref batch=0 checked=0 objects oid kind
   local -A present=()
   local -a wants=() ready=() remote=()
   if [[ -z $verified_main ]] || ! $G --no-lazy-fetch cat-file -e "$verified_main^{commit}" 2>/dev/null; then
-    wants+=("+refs/heads/main:refs/oma/main")
+    if [[ -n $verified_main ]] && copy_local_main "$verified_main"; then
+      transfer_note+=" main=local"
+    else
+      wants+=("+refs/heads/main:refs/oma/main")
+    fi
   fi
   if [[ -n $verified_main ]] && group_builder_enabled 4; then
     batch=1
@@ -1133,7 +1188,7 @@ request_can_wait() {  # $1: request name, "<epoch ns>.<pr>.<pid>[.handoff]"
   local born=${1#.} now
   born=${born:0:10}; now=$(date +%s)
   [[ $born =~ ^[1-9][0-9]{9}$ && ${gap:-} =~ ^[0-9]+$ && ! -e "$Q/req/.rq.$1" ]] &&
-    (( now - born + 90 + 10#$gap + $(slot_batch_limit) + 5 + FETCH_TIMEOUT + PUSH_TIMEOUT + 30 + 120 < 1200 ))
+    (( now - born + 90 + 10#$gap + $(slot_batch_limit) + 5 + FETCH_TIMEOUT + PUSH_TIMEOUT + 30 + 120 + $(local_main_limit) < 1200 ))
 }
 # Writer spacing: can request $1 wait for the next paced turn? Timed from its worker's whole verdict (.t0, its
 # OMA_VERDICT_T0), with the gap still to run on the shared clock (and a reserved next turn, as retry_shared_group).
@@ -1148,7 +1203,7 @@ alone_can_wait() {
   fi
   # the verdict's age, the gap, one more full attempt by the next leader (slot copy, fetch, push, check), 120 s spare,
   # inside 1200
-  (( now - t0 + gap + $(slot_batch_limit) + 5 + FETCH_TIMEOUT + PUSH_TIMEOUT + 30 + 120 < 1200 ))
+  (( now - t0 + gap + $(slot_batch_limit) + 5 + FETCH_TIMEOUT + PUSH_TIMEOUT + 30 + 120 + $(local_main_limit) < 1200 ))
 }
 # True while a request handed back alone may still need the main lock: its result is unread, or its worker (alive,
 # the pid in its name) marked that it went to merge_alone.
