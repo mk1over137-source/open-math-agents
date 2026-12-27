@@ -6247,14 +6247,14 @@ theorem OMA.solution : OMA.R_Erdos470_erdos_470_variants_odd_weird_10_pow_21_R1_
     have hxd : x.1 ∣ n := Nat.dvd_of_mem_primeFactors hm.1
     have ne5 : x.1 ≠ 5 := fun e => hno5 (e ▸ hxd)
     have hodd := ho.of_dvd_nat hxd
-    have ne6 : x.1 ≠ 6 := by rintro rfl; exact (by decide : ¬ Odd 6) hodd
+    have ne6 : x.1 ≠ 6 := fun h6 => (by decide : ¬ Odd 6) (h6 ▸ hodd)
     omega
   have hfit : TailFits 7 L := decode_tailFits ho L 7 hpair1 hsub hloL
   have hnum : number (primeCoordinates n) = n := by
     unfold number; exact primeCoordinates_prod hn0
   have he1 : 1 ≤ n.factorization 3 := (Nat.Prime.dvd_iff_one_le_factorization (by decide) hn0).mp h3
   have he31 : n.factorization 3 ≤ 31 := by
-    by_contra hgt; push_neg at hgt
+    by_contra hgt; push Not at hgt
     have htm := tailMinimum_le_number hfit
     rw [hlen] at htm
     have hle : 3 ^ 32 * tailMinimum 7 6 ≤ n := by
@@ -6268,7 +6268,7 @@ theorem OMA.solution : OMA.R_Erdos470_erdos_470_variants_odd_weird_10_pow_21_R1_
     obtain ⟨q, e⟩ := x
     have hq7 : 7 ≤ q := hloL (q, e) (by simp)
     have h7m : (7, n.factorization 7) ∈ (q, e) :: L' := by
-      have hmem := mem_primeCoordinates.mpr ⟨by decide, h7, hn0⟩
+      have hmem := mem_primeCoordinates.mpr ⟨Nat.mem_primeFactors.mpr ⟨by decide, h7, hn0⟩, rfl⟩
       rw [hsh] at hmem
       rcases List.mem_cons.mp hmem with h | h
       · simp at h
@@ -6278,4 +6278,4 @@ theorem OMA.solution : OMA.R_Erdos470_erdos_470_variants_odd_weird_10_pow_21_R1_
       · exact (congrArg Prod.fst h).symm.le
       · exact ((List.pairwise_cons.mp hpair1).1 _ h).le
     have hq_lt : q < 9 := by omega
-    exact k7_apply hn ha hprim hn0 (by rw [hsh]) hfit hlen hq_lt (sliceRoots _ he1 he31)
+    exact k7_apply hn ha hprim hn0 (by rw [hsh]; rfl) hfit hlen hq_lt (sliceRoots _ he1 he31)
