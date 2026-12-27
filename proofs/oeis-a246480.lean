@@ -1,5 +1,4 @@
 import OMAStatements.S_oeis_a246480
-import Mathlib
 
 namespace OMA.Pairs246480
 open OMA.S_oeis_a246480 Finset PowerSeries
@@ -326,25 +325,15 @@ private theorem value (n : ℕ) : (a n : ℚ) = if n%2=0 then P0 n else P1 n := 
     push_cast
     ring
 
+set_option maxHeartbeats 2000000 in
 private theorem generating :
     PowerSeries.mk (fun n => if n < 1 then 0 else (a n : ℚ)) * ((1 - X) ^ 5 * (1 + X) ^ 2 : PowerSeries ℚ) = 2 * X * (1 + 2 * X + 16 * X ^ 2 + 6 * X ^ 3 + 23 * X ^ 4) := by
-  let S := mk (fun n => if n < 1 then 0 else (a n : ℚ))
-  change S * _ = _
-  have lhs : S*((1-X)^5*(1+X)^2) = S - (3:ℕ) • (S*X^1) + (S*X^2) + (5:ℕ) • (S*X^3) - (5:ℕ) • (S*X^4) - (S*X^5) + (3:ℕ) • (S*X^6) - (S*X^7) := by simp only [nsmul_eq_mul]; ring
-  have rhs : (2 * X * (1 + 2 * X + 16 * X ^ 2 + 6 * X ^ 3 + 23 * X ^ 4) : PowerSeries ℚ) = (2:ℕ) • X^1 + (4:ℕ) • X^2 + (32:ℕ) • X^3 + (12:ℕ) • X^4 + (46:ℕ) • X^5 := by simp only [nsmul_eq_mul]; ring
-  rw [lhs,rhs]
-  ext n
-  simp only [map_add,map_sub,map_nsmul,coeff_mul_X_pow',coeff_X_pow,S,coeff_mk]
-  by_cases hn : 8 ≤ n
-  · simp (disch := omega) only [if_pos, if_neg, nsmul_eq_mul, value]
-    by_cases parity : n%2=0
-    · simp (disch := omega) only [if_pos, if_neg, P0, P1]
-      push_cast [Nat.cast_sub (by omega : 1 ≤ n), Nat.cast_sub (by omega : 2 ≤ n), Nat.cast_sub (by omega : 3 ≤ n), Nat.cast_sub (by omega : 4 ≤ n), Nat.cast_sub (by omega : 5 ≤ n), Nat.cast_sub (by omega : 6 ≤ n), Nat.cast_sub (by omega : 7 ≤ n)]
-      ring
-    · simp (disch := omega) only [if_pos, if_neg, P0, P1]
-      push_cast [Nat.cast_sub (by omega : 1 ≤ n), Nat.cast_sub (by omega : 2 ≤ n), Nat.cast_sub (by omega : 3 ≤ n), Nat.cast_sub (by omega : 4 ≤ n), Nat.cast_sub (by omega : 5 ≤ n), Nat.cast_sub (by omega : 6 ≤ n), Nat.cast_sub (by omega : 7 ≤ n)]
-      ring
-  · interval_cases n <;> norm_num [value,P0,P1]
+  ext (_|_|_|_|_|_|_|_|m) <;>
+    simp [pow_succ,mul_add,mul_sub,add_mul,sub_mul,← mul_assoc,coeff_succ_mul_X,
+      coeff_X,coeff_mul_C,← map_ofNat (C : ℚ →+* _),value]
+  all_goals try (norm_num [P0,P1]; done)
+  by_cases hp : m%2=0 <;>
+    simp (disch := omega) only [if_pos,if_neg,P0,P1] <;> ring
 
 theorem result : type_of% @OMA.S_oeis_a246480.main := by
   refine ⟨generating,?_,?_⟩

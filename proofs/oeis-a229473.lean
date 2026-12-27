@@ -484,66 +484,16 @@ private lemma a_val_4 : a 4 = 248 := by
   have hdp : dp 4 false 1 + dp 4 true 1 = 5952 := by decide
   omega
 
-private lemma coeff_X_pow_mul_eq (f : PowerSeries ℚ) (j n : ℕ) :
-    PowerSeries.coeff n (PowerSeries.X ^ j * f) = if j ≤ n then PowerSeries.coeff (n - j) f else 0 := by
-  induction j generalizing n with
-  | zero => simp
-  | succ j ih =>
-    rw [pow_succ', mul_assoc]
-    cases n with
-    | zero => simp
-    | succ m =>
-      rw [PowerSeries.coeff_succ_X_mul, ih m]
-      split_ifs with h1 h2
-      · simp [Nat.succ_sub_succ]
-      · omega
-      · omega
-      · rfl
-
-private lemma coeff_mul_X_pow_eq (f : PowerSeries ℚ) (j n : ℕ) :
-    PowerSeries.coeff n (f * PowerSeries.X ^ j) = if j ≤ n then PowerSeries.coeff (n - j) f else 0 := by
-  rw [mul_comm]; exact coeff_X_pow_mul_eq f j n
-
-theorem solution : type_of% @OMA.S_oeis_a229473.main := by
-  have hclosed : ∀ n : ℕ, 2 < n → (a n : ℤ) = 2 ^ (2 * n - 5) * (10 * (n : ℤ) - 9) := by
-    intro n hn
-    have h := a_closed_m (n - 3)
-    rw [show n - 3 + 3 = n by omega] at h
-    have hpow : (2 : ℤ) ^ (2 * n - 5) = 2 * 4 ^ (n - 3) := by
-      rw [show 2 * n - 5 = 1 + 2 * (n - 3) by omega, pow_add, pow_mul]; norm_num
-    have hq : (a n : ℤ) = (20 * ((n - 3 : ℕ) : ℤ) + 42) * 4 ^ (n - 3) := by exact_mod_cast h
-    have hn3 : ((n - 3 : ℕ) : ℤ) = (n : ℤ) - 3 := by omega
-    rw [hq, hpow, hn3]; ring
-  refine ⟨?_, hclosed⟩
-  ext n
-  have hexp : (1 - 4 * (PowerSeries.X : PowerSeries ℚ)) ^ 2 = 1 - PowerSeries.C 8 * PowerSeries.X ^ 1 + PowerSeries.C 16 * PowerSeries.X ^ 2 := by
-    simp only [map_ofNat]; ring
-  rw [hexp]
-  have hR : (PowerSeries.X * (1 - 2 * PowerSeries.X + 10 * PowerSeries.X ^ 2 + 8 * PowerSeries.X ^ 3) : PowerSeries ℚ) = PowerSeries.X ^ 1 - PowerSeries.C 2 * PowerSeries.X ^ 2 + PowerSeries.C 10 * PowerSeries.X ^ 3 + PowerSeries.C 8 * PowerSeries.X ^ 4 := by
-    simp only [map_ofNat]; ring
-  rw [hR]
-  have hc : ∀ (c : ℚ) (j : ℕ), PowerSeries.coeff n (PowerSeries.mk (fun m => (a m : ℚ)) * (PowerSeries.C c * PowerSeries.X ^ j)) =
-      c * if j ≤ n then (a (n - j) : ℚ) else 0 := by
-    intro c j
-    rw [mul_comm (PowerSeries.C c), ← mul_assoc, mul_comm _ (PowerSeries.C c),
-        PowerSeries.coeff_C_mul, coeff_mul_X_pow_eq, PowerSeries.coeff_mk]
-  simp only [mul_add, mul_sub, mul_one, map_add, map_sub, PowerSeries.coeff_mk, hc,
-    PowerSeries.coeff_C_mul, PowerSeries.coeff_X_pow]
-  rcases n with _ | _ | _ | _ | _ | m
-  · simp [a_zero]
-  · simp [a_zero, a_val_1]; try norm_num
-  · simp [a_zero, a_val_1, a_val_2]; try norm_num
-  · simp [a_val_1, a_val_2, a_val_3]; try norm_num
-  · simp [a_val_2, a_val_3, a_val_4]; try norm_num
-  · simp only [Nat.add_assoc, Nat.reduceAdd, show 1 ≤ m + 5 by omega, show 2 ≤ m + 5 by omega, ↓reduceIte,
-      show m + 5 - 1 = m + 4 by omega, show m + 5 - 2 = m + 3 by omega, show ¬(m + 5 = 1) by omega, show ¬(m + 5 = 2) by omega, show ¬(m + 5 = 3) by omega, show ¬(m + 5 = 4) by omega]
-    have ha0 : (a (m + 5) : ℚ) = ((20 * (m + 2) + 42) * 4 ^ (m + 2)) := by have h := a_closed_m (m + 2); rw [show m + 2 + 3 = m + 5 by omega] at h; exact_mod_cast h
-    have ha1 : (a (m + 4) : ℚ) = ((20 * (m + 1) + 42) * 4 ^ (m + 1)) := by have h := a_closed_m (m + 1); rw [show m + 1 + 3 = m + 4 by omega] at h; exact_mod_cast h
-    have ha2 : (a (m + 3) : ℚ) = ((20 * (m + 0) + 42) * 4 ^ (m + 0)) := by have h := a_closed_m (m + 0); rw [show m + 0 + 3 = m + 3 by omega] at h; exact_mod_cast h
-    rw [ha0, ha1, ha2]
-    ring
-
 end OMA.P_oeis_a229473
 
-theorem OMA.solution : type_of% @OMA.S_oeis_a229473.main :=
-  OMA.P_oeis_a229473.solution
+open PowerSeries OMA.P_oeis_a229473 in
+set_option maxHeartbeats 1400000 in
+theorem OMA.solution : type_of% @OMA.S_oeis_a229473.main := by
+  constructor
+  · ext (_|_|_|_|_|m) <;>
+      simp [a_zero,a_val_1,a_val_2,a_closed_m,pow_succ,mul_add,mul_sub,sub_mul,add_mul,
+        ← mul_assoc,coeff_succ_mul_X,coeff_X,coeff_mul_C,← map_ofNat (C : ℚ →+* _)] <;> ring
+  · rintro (_|_|_|m) h <;> try omega
+    rw [a_closed_m,show 2*(m+3)-5 = 1+2*m by omega,pow_add,pow_mul]
+    push_cast
+    ring

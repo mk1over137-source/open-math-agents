@@ -14,12 +14,9 @@ theorem OMA.disproof : ¬ (type_of% @OMA.S_oeis_a079279.main) := by
     induction n using Nat.strong_induction_on with
     | h n ih =>
       rcases n with _ | _ | _ | _ | j
-      · rfl
-      · rfl
-      · rfl
-      · rfl
+      all_goals try rfl
       change next (a (j+1)) (a (j+2)) (a (j+3)) = t (j+4)
-      rw [ih _ (by omega) (by omega), ih _ (by omega) (by omega), ih _ (by omega) (by omega)]
+      simp (disch := omega) only [ih]
       obtain ⟨e, hit, miss⟩ := check ⟨j, by omega⟩
       dsimp only at e miss
       apply IsLeast.csInf_eq
@@ -33,6 +30,5 @@ theorem OMA.disproof : ¬ (type_of% @OMA.S_oeis_a079279.main) := by
         rw [show t (j+3)+1+(m-t (j+3)-1) = m by omega]
         simpa using hg
   have bad := h 97 (by decide)
-  simp only [eq 97 (by decide), eq (97-1) (by decide), eq (97-14) (by decide),
-    eq (97-15) (by decide)] at bad
+  simp (disch := decide) only [eq] at bad
   exact absurd bad (by decide +kernel)

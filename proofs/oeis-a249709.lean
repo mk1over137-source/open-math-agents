@@ -606,74 +606,24 @@ theorem a_vals : a 1 = 20 ∧ a 2 = 125 ∧ a 3 = 440 ∧ a 4 = 1153 ∧ a 5 = 2
 theorem recurrence (n : ℕ) (hn : 6 < n) :
     a n = 6 * a (n - 1) - 15 * a (n - 2) + 20 * a (n - 3) - 15 * a (n - 4) +
       6 * a (n - 5) - a (n - 6) := by
-  obtain ⟨m, rfl⟩ : ∃ m, n = m + 6 := ⟨n - 6, by omega⟩
-  have h := a_rec m
-  rw [show m + 6 - 1 = (m + 5) by omega, show m + 6 - 2 = (m + 4) by omega,
-    show m + 6 - 3 = (m + 3) by omega, show m + 6 - 4 = (m + 2) by omega,
-    show m + 6 - 5 = (m + 1) by omega, show m + 6 - 6 = m by omega]
-  linarith
+  obtain ⟨m,rfl⟩ : ∃ m, n=m+6 := ⟨n-6,by omega⟩
+  simp only [Nat.reduceSubDiff]
+  linarith [a_rec m]
 
 open PowerSeries in
+set_option maxHeartbeats 1800000 in
 theorem gen_fun :
     PowerSeries.mk (fun n => if n = 0 then (0 : ℚ) else (a n : ℚ)) * (1 - X) ^ 6 =
       X * (20 + 5 * X - 10 * X ^ 2 - 12 * X ^ 3 + 6 * X ^ 4 - X ^ 5) := by
-  set F : ℕ → ℚ := fun n => if n = 0 then (0 : ℚ) else (a n : ℚ) with hF
-  obtain ⟨v1, v2, v3, v4, v5, v6⟩ := a_vals
-  have key : PowerSeries.mk F * (1 - X) ^ 6 =
-      C 1 * (PowerSeries.mk F * X ^ 0) - C 6 * (PowerSeries.mk F * X ^ 1) +
-        C 15 * (PowerSeries.mk F * X ^ 2) - C 20 * (PowerSeries.mk F * X ^ 3) +
-        C 15 * (PowerSeries.mk F * X ^ 4) - C 6 * (PowerSeries.mk F * X ^ 5) +
-        C 1 * (PowerSeries.mk F * X ^ 6) := by
-    simp only [map_one, map_ofNat]
-    ring
-  have hrhs : (X * (20 + 5 * X - 10 * X ^ 2 - 12 * X ^ 3 + 6 * X ^ 4 - X ^ 5) : ℚ⟦X⟧) =
-      C 20 * X ^ 1 + C 5 * X ^ 2 - C 10 * X ^ 3 - C 12 * X ^ 4 + C 6 * X ^ 5 - C 1 * X ^ 6 := by
-    simp only [map_ofNat, map_one]
-    ring
-  rw [key, hrhs]
-  ext k
-  simp only [map_sub, map_add, coeff_C_mul_X_pow]
-  simp only [coeff_C_mul, coeff_mul_X_pow', coeff_mk]
-  by_cases hk : k < 7
-  · interval_cases k <;> norm_num [hF, v1, v2, v3, v4, v5, v6]
-  · obtain ⟨j, rfl⟩ : ∃ j, k = j + 7 := ⟨k - 7, by omega⟩
-    have hr := recurrence (j + 7) (by omega)
-    simp only [show j + 7 - 1 = j + 6 by omega, show j + 7 - 2 = j + 5 by omega,
-      show j + 7 - 3 = j + 4 by omega, show j + 7 - 4 = j + 3 by omega,
-      show j + 7 - 5 = j + 2 by omega, show j + 7 - 6 = j + 1 by omega] at hr
-    have hq : ((a (j + 7) : ℤ) : ℚ) = ((6 * a (j + 6) - 15 * a (j + 5) + 20 * a (j + 4) -
-        15 * a (j + 3) + 6 * a (j + 2) - a (j + 1) : ℤ) : ℚ) := by
-      rw [hr]
-    push_cast at hq
-    simp only [show 0 ≤ j + 7 by omega,
-      show 1 ≤ j + 7 by omega,
-      show 2 ≤ j + 7 by omega,
-      show 3 ≤ j + 7 by omega,
-      show 4 ≤ j + 7 by omega,
-      show 5 ≤ j + 7 by omega,
-      show 6 ≤ j + 7 by omega,
-      show j + 7 - 0 = j + 7 by omega,
-      show j + 7 - 1 = j + 6 by omega,
-      show j + 7 - 2 = j + 5 by omega,
-      show j + 7 - 3 = j + 4 by omega,
-      show j + 7 - 4 = j + 3 by omega,
-      show j + 7 - 5 = j + 2 by omega,
-      show j + 7 - 6 = j + 1 by omega,
-      show ¬ (j + 7 = 1) by omega,
-      show ¬ (j + 7 = 2) by omega,
-      show ¬ (j + 7 = 3) by omega,
-      show ¬ (j + 7 = 4) by omega,
-      show ¬ (j + 7 = 5) by omega,
-      show ¬ (j + 7 = 6) by omega,
-      show ¬ (j + 7 = 0) by omega,
-      show ¬ (j + 6 = 0) by omega,
-      show ¬ (j + 5 = 0) by omega,
-      show ¬ (j + 4 = 0) by omega,
-      show ¬ (j + 3 = 0) by omega,
-      show ¬ (j + 2 = 0) by omega,
-      show ¬ (j + 1 = 0) by omega,
-      if_true, if_false, hF]
-    linarith
+  obtain ⟨v1,v2,v3,v4,v5,v6⟩ := a_vals
+  ext (_|_|_|_|_|_|_|m) <;>
+    simp [v1,v2,v3,v4,v5,v6,pow_succ,mul_add,mul_sub,sub_mul,← mul_assoc,coeff_succ_mul_X,
+      coeff_X,coeff_mul_C,← map_ofNat (C : ℚ →+* _)]
+  all_goals try (norm_num; done)
+  have h := congrArg (Int.cast : ℤ → ℚ) (recurrence (m+7) (by omega))
+  simp only [Nat.reduceSubDiff] at h
+  push_cast at h
+  linear_combination h
 
 end OMA.Helpers
 

@@ -333,7 +333,7 @@ lemma q50 : ∑ D ∈ q20, q49 (q17 D) (q18 D) =
 
 lemma q51 : q20.card = 2172 := by
   have h := congrArg (fun p => p.1) q48
-  simp only [Prod.fst_sum, Prod.snd_sum, q47] at h
+  simp only [Prod.fst_sum, q47] at h
   rw [Finset.card_eq_sum_ones]
   exact h
 
@@ -387,7 +387,7 @@ lemma q57 : a 1 = 0 := by
 
 lemma q58 : a 2 = 0 := by
   have h := congrArg (fun p => p.1) q50
-  simp only [Prod.fst_sum, Prod.snd_sum, q49] at h
+  simp only [Prod.fst_sum, q49] at h
   rw [q21]
   exact h
 
@@ -445,53 +445,23 @@ theorem q66 (n : ℕ) (hn : 6 < n) : (a n : ℤ) = 2172 * n ^ 2 - 19816 * n + 42
 /-- Barker's q67, for n > 9. -/
 theorem q67 (n : ℕ) (hn : 9 < n) :
     (a n : ℤ) = 3 * a (n - 1) - 3 * a (n - 2) + a (n - 3) := by
-  rcases Nat.lt_or_ge n 10 with h | h
-  · omega
-  rw [q55 n (by omega), q55 (n - 1) (by omega), q55 (n - 2) (by omega),
-    q55 (n - 3) (by omega)]
-  push_cast [Nat.cast_sub (show 1 ≤ n by omega), Nat.cast_sub (show 2 ≤ n by omega),
-    Nat.cast_sub (show 3 ≤ n by omega)]
+  simp (disch := omega) [q66, Nat.cast_sub]
   ring
 
 open PowerSeries in
-/-- Barker's g.f., with a(0) = 0 for the empty board. -/
+set_option maxHeartbeats 1500000 in
 theorem q68 : mk (fun n => (a n : ℤ)) * (1 - X) ^ 3 = 4 * X ^ 5 * (118 + 522 * X + 370 * X ^ 2 + 413 * X ^ 3 - 337 * X ^ 4) := by
-  obtain ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10⟩ := q65
-  set A : PowerSeries ℤ := mk (fun n => (a n : ℤ)) with hA
-  have h3 : (C (3 : ℤ) : PowerSeries ℤ) = 3 := map_ofNat C 3
-  have hD : A * (1 - X) ^ 3 = A - C 3 * (A * X ^ 1) + C 3 * (A * X ^ 2) - A * X ^ 3 := by
-    rw [h3]; ring
-  have hN : (4 * X ^ 5 * (118 + 522 * X + 370 * X ^ 2 + 413 * X ^ 3 - 337 * X ^ 4) : PowerSeries ℤ) =
-      C 472 * X ^ 5 + C 2088 * X ^ 6 + C 1480 * X ^ 7 + C 1652 * X ^ 8 - C 1348 * X ^ 9 := by
-    simp only [map_ofNat]; ring
-  rw [hD, hN]
-  ext n
-  simp only [map_sub, map_add, map_neg, coeff_C_mul, coeff_mul_X_pow', hA, coeff_mk, coeff_X_pow]
-  rcases Nat.lt_or_ge n 11 with h | h
-  · interval_cases n <;>
-      simp only [v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, coeff_C, pow_zero, Nat.zero_le, Nat.sub_zero, Nat.sub_self, if_true, if_false] <;> norm_num
-  · have hq : (a n : ℤ) = 3 * a (n - 1) - 3 * a (n - 2) + a (n - 3) := by
-      rw [q55 n (by omega), q55 (n - 1) (by omega), q55 (n - 2) (by omega),
-        q55 (n - 3) (by omega)]
-      push_cast [Nat.cast_sub (show 1 ≤ n by omega), Nat.cast_sub (show 2 ≤ n by omega),
-        Nat.cast_sub (show 3 ≤ n by omega)]
-      ring
-    simp only [show 1 ≤ n by omega, show 2 ≤ n by omega, show 3 ≤ n by omega, show n ≠ 5 by omega, show 5 ≤ n by omega, show n - 5 ≠ 0 by omega, show n ≠ 6 by omega, show 6 ≤ n by omega, show n - 6 ≠ 0 by omega, show n ≠ 7 by omega, show 7 ≤ n by omega, show n - 7 ≠ 0 by omega, show n ≠ 8 by omega, show 8 ≤ n by omega, show n - 8 ≠ 0 by omega, show n ≠ 9 by omega, show 9 ≤ n by omega, show n - 9 ≠ 0 by omega, coeff_C, if_true, if_false]
-    linear_combination hq
-
-/-- Controls: the entry's terms a(1..10). -/
-theorem q69 : a 1 = 0 ∧ a 2 = 0 ∧ a 3 = 0 ∧ a 4 = 0 ∧ a 5 = 472 ∧ a 6 = 3504 ∧ a 7 = 10576 ∧ a 8 = 23340 ∧ a 9 = 40448 ∧ a 10 = 61900 := by
-  obtain ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10⟩ := q65
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
-
-/-- Hardin's q55 and Barker's conjectures. -/
-theorem q70 :
-    (∀ n : ℕ, 6 < n → (a n : ℤ) = 2172 * n ^ 2 - 19816 * n + 42860) ∧
-    PowerSeries.mk (fun n => (a n : ℤ)) * (1 - PowerSeries.X) ^ 3 = 4 * PowerSeries.X ^ 5 * (118 + 522 * PowerSeries.X + 370 * PowerSeries.X ^ 2 + 413 * PowerSeries.X ^ 3 - 337 * PowerSeries.X ^ 4) ∧
-    (∀ n : ℕ, 9 < n → (a n : ℤ) = 3 * a (n - 1) - 3 * a (n - 2) + a (n - 3)) :=
-  ⟨q66, q68, q67⟩
+  have v := q65
+  have t := q66
+  generalize a = f at v t ⊢
+  obtain ⟨v0,v1,v2,v3,v4,v5,v6,v7,v8,v9,v10⟩ := v
+  ext (_|_|_|_|_|_|_|_|_|_|n) <;>
+    simp (disch := omega) [v0,v1,v2,v3,v4,v5,v6,v7,v8,v9,t,pow_succ,mul_sub,sub_mul,add_mul,mul_add,← mul_assoc,
+        coeff_succ_mul_X,coeff_X,coeff_mul_C,← map_ofNat (C : ℤ →+* _),-eq_intCast]
+  ring
 
 end OMA.S_oeis_a187161
 
+open OMA.S_oeis_a187161 in
 theorem OMA.solution : type_of% @OMA.S_oeis_a187161.main :=
-  OMA.S_oeis_a187161.q70
+  ⟨q66, q68, q67⟩
