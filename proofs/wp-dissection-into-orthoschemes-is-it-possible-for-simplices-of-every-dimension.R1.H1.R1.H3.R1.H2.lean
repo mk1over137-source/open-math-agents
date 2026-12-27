@@ -1,0 +1,5 @@
+import OMAReductions.R_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension_R1_H1_R1_H3_R1
+
+theorem OMA.solution : OMA.R_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension_R1_H1_R1_H3_R1.H2 := by
+  intro d hgt _ hle
+  omega
