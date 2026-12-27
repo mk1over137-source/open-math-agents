@@ -1,48 +1,19 @@
 import FormalConjectures.ErdosProblems.«91»
-open Finset EuclideanGeometry Erdos91
 
-private lemma sl (A : Finset ℝ²) (hA : A.card = 7) : 3 ≤ distinctDistances A := by
-  classical
-  by_contra! hle
-  rw [distinctDistances] at hle
-  have hp {t} (ht : t ∈ distanceSet A) : 0 < t := by
-    obtain ⟨⟨_, _⟩, h, rfl⟩ := mem_image.1 ht; exact dist_pos.2 (mem_offDiag.1 h).2.2
-  obtain ⟨r, hr, u, hu, hru⟩ : ∃ r > 0, ∃ u > 0, ∀ t ∈ distanceSet A, t = r ∨ t = u := by
-    match h : (distanceSet A).card with
-    | 0 => exact ⟨1, one_pos, 1, one_pos, by simp [card_eq_zero.1 h]⟩
-    | 1 => obtain ⟨r, e⟩ := card_eq_one.1 h; exact ⟨r, hp (by simp [e]), r, hp (by simp [e]), by simp [e]⟩
-    | 2 => obtain ⟨r, u, _, e⟩ := card_eq_two.1 h; exact ⟨r, hp (by simp [e]), u, hp (by simp [e]), by simp [e]⟩
-    | _ + 3 => omega
-  let q (p : ℝ²) := p 0 ^ 2 + p 1 ^ 2
-  let s := r ^ 2 + u ^ 2
-  let v (p : ℝ²) : Fin 6 → ℝ := ![1, p 0, p 1, p 0 ^ 2, p 0 * p 1, p 1 ^ 2]
-  let w (p : ℝ²) : Fin 6 → ℝ :=
-    ![q p ^ 2 - s * q p + r ^ 2 * u ^ 2 / 2, (s - 4 * q p) * p 0, (s - 4 * q p) * p 1,
-      q p + 2 * p 0 ^ 2, 4 * p 0 * p 1, q p + 2 * p 1 ^ 2]
-  obtain ⟨c, hc, i₀, hi₀⟩ := Fintype.not_linearIndependent_iff.1
-    fun hl : LinearIndependent ℝ (fun i : A => v i.1) => by
-      have := hl.fintype_card_le_finrank; simp [hA] at this
-  let K (i j : A) := (dist i.1 j.1 ^ 2 - r ^ 2) * (dist i.1 j.1 ^ 2 - u ^ 2)
-  have hK i j : K i j = w i.1 ⬝ᵥ v j.1 + w j.1 ⬝ᵥ v i.1 := by
-    simp [K, EuclideanSpace.dist_sq_eq, Real.dist_eq, q, s, w, v,
-      dotProduct, Fin.sum_univ_succ]; ring
-  have hS (i : A) : ∑ j : A, c j * (w i.1 ⬝ᵥ v j.1) = 0 := by
-    simpa [dotProduct_sum] using congrArg (dotProduct (w i.1)) hc
-  have h0 : ∑ i : A, ∑ j : A, c i * c j * (w i.1 ⬝ᵥ v j.1) = 0 := by
-    simp_rw [mul_assoc, ← mul_sum, hS]; simp
-  have hz : ∑ i : A, ∑ j : A, c i * c j * K i j = 0 := by
-    simp_rw [hK, mul_add, sum_add_distrib]
-    rw [h0, zero_add, sum_comm, ← h0]
-    exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
-  have hd i j : K i j = if i = j then r ^ 2 * u ^ 2 else 0 := by
-    split_ifs with e
-    · subst e; simp [K]
-    · rcases hru _ (mem_image.2 ⟨(i.1, j.1), mem_offDiag.2 ⟨i.2, j.2, mt Subtype.ext e⟩, rfl⟩) with h | h <;>
-        simp [K, h]
-  have hpos : 0 < ∑ i : A, c i ^ 2 * (r ^ 2 * u ^ 2) :=
-    sum_pos' (fun _ _ => by positivity) ⟨i₀, mem_univ _, by positivity⟩
-  -- Only the diagonal survives in the quadratic form.
-  exact hpos.ne' (by simpa [hd, mul_ite, sq, mul_assoc] using hz)
+/-!
+Erdős 91, optimality of the unit hexagon with its center. The integer
+coordinates give squared distances 1, 3 and 4. For the lower bound,
+a relation on the six quadratic monomials kills both halves of the
+distance kernel after summation. The positive diagonal then contradicts
+the nonzero coefficient.
+
+The construction and the rank argument come from the earlier Left to Solve proofs.
+The first solution was credited to shivareddy42 via the reduction.
+-/
+-- Source: https://github.com/lefttosolve2/open-math-agents/blob/1ea8c05e991870bb19c2082d22c26bbd1860f6fb/proofs/Erdos91.erdos_91.test.wheelSeven_optimal.lean (via LTS Wiki)
+-- Source: https://www.erdosproblems.com/91
+
+open Finset EuclideanGeometry Erdos91
 
 private def xy : Fin 7 → ℤ × ℤ
   | 0 => (2, 1) | 1 => (4, 1) | 2 => (3, 2) | 3 => (1, 2) | 4 => (0, 1) | 5 => (1, 0) | 6 => (3, 0)
@@ -70,4 +41,43 @@ theorem OMA.solution : type_of% @Erdos91.erdos_91.test.wheelSeven_optimal := by
     exact ⟨sq4 i j, hcases i j (mt (congrArg pt) hne), by rw [sqd, Real.sqrt_sq dist_nonneg]⟩).trans
     ((card_image_le.trans card_le_three).trans (le_csInf ⟨_, _, hc, rfl⟩ ?_))
   rintro _ ⟨A, hA, rfl⟩
-  exact sl A hA
+  by_contra! hle
+  rw [distinctDistances] at hle
+  have hp {t} (ht : t ∈ distanceSet A) : 0 < t := by
+    obtain ⟨⟨_, _⟩, h, rfl⟩ := mem_image.1 ht; exact dist_pos.2 (mem_offDiag.1 h).2.2
+  obtain ⟨r, hr, u, hu, hru⟩ : ∃ r > 0, ∃ u > 0, ∀ t ∈ distanceSet A, t = r ∨ t = u := by
+    by_contra! h
+    obtain ⟨r, hr, _, _⟩ := h 1 one_pos 1 one_pos
+    obtain ⟨u, hu, hur, _⟩ := h r (hp hr) r (hp hr)
+    obtain ⟨v, hv, hvr, hvu⟩ := h r (hp hr) u (hp hu)
+    exact (Nat.not_lt.mpr (Nat.le_of_lt_succ hle))
+      (Finset.two_lt_card_iff.mpr ⟨v, u, r, hv, hu, hr, hvu, hvr, hur⟩)
+  let q (p : ℝ²) := p 0 ^ 2 + p 1 ^ 2
+  let s := r ^ 2 + u ^ 2
+  let v (p : ℝ²) : Fin 6 → ℝ := ![1, p 0, p 1, p 0 ^ 2, p 0 * p 1, p 1 ^ 2]
+  let w (p : ℝ²) : Fin 6 → ℝ :=
+    ![q p ^ 2 - s * q p + r ^ 2 * u ^ 2 / 2, (s - 4 * q p) * p 0, (s - 4 * q p) * p 1,
+      q p + 2 * p 0 ^ 2, 4 * p 0 * p 1, q p + 2 * p 1 ^ 2]
+  obtain ⟨c, hc, i₀, hi₀⟩ := Fintype.not_linearIndependent_iff.1
+    fun hl : LinearIndependent ℝ (fun i : A => v i.1) => by
+      have := hl.fintype_card_le_finrank; simp [hA] at this
+  let K (i j : A) := (dist i.1 j.1 ^ 2 - r ^ 2) * (dist i.1 j.1 ^ 2 - u ^ 2)
+  have hK i j : K i j = w i.1 ⬝ᵥ v j.1 + w j.1 ⬝ᵥ v i.1 := by
+    simp [K, EuclideanSpace.dist_sq_eq, Real.dist_eq, q, s, w, v,
+      dotProduct, Fin.sum_univ_succ]; ring
+  have h0 : ∑ i : A, ∑ j : A, c i * c j * (w i.1 ⬝ᵥ v j.1) = 0 := by
+    refine sum_eq_zero fun i _ => ?_
+    simpa [dotProduct_sum, mul_sum, mul_assoc] using congrArg (fun z => c i * (w i.1 ⬝ᵥ z)) hc
+  have hz : ∑ i : A, ∑ j : A, c i * c j * K i j = 0 := by
+    simp_rw [hK, mul_add, sum_add_distrib]
+    rw [h0, zero_add, sum_comm]
+    simpa only [mul_comm] using h0
+  have hd i j : K i j = if i = j then r ^ 2 * u ^ 2 else 0 := by
+    split_ifs with e
+    · subst e; simp [K]
+    · rcases hru _ (mem_image.2 ⟨(i.1, j.1), mem_offDiag.2 ⟨i.2, j.2, mt Subtype.ext e⟩, rfl⟩) with h | h <;>
+        simp [K, h]
+  have hpos : 0 < ∑ i : A, c i ^ 2 * (r ^ 2 * u ^ 2) :=
+    sum_pos' (fun _ _ => by positivity) ⟨i₀, mem_univ _, by positivity⟩
+  -- Only the diagonal survives in the quadratic form.
+  exact hpos.ne' (by simpa [hd, mul_ite, sq, mul_assoc] using hz)
